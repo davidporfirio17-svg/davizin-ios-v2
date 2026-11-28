@@ -125,6 +125,8 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
             guard let requestID = body["requestID"] as? Int,
                   let uid = body["uid"] as? String,
                   uid.range(of: #"^[0-9]{5,15}$"#, options: .regularExpression) != nil else { return }
+            let region = (body["region"] as? String) ?? "br"
+            guard ["br", "ind", "sg"].contains(region) else { return }
             let deliver: ([String: Any]?) -> Void = { [weak self] profile in
                 let payload = profile.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
                 let json = payload.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
@@ -136,7 +138,7 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
                 }
             }
             if let onFetchPlayerInfo {
-                onFetchPlayerInfo(uid, "br", deliver)
+                onFetchPlayerInfo(uid, region, deliver)
             } else {
                 deliver(nil)
             }
