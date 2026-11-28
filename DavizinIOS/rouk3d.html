@@ -439,6 +439,10 @@
         }
       });
     }
+    var texStatus = document.createElement('p');
+    texStatus.style.cssText = 'color:#6b89b2;font-size:.62rem;text-align:center;margin:6px 0 0;min-height:1em';
+    equipment.append(texStatus);
+    window._texStatusEl = texStatus;
     if (typeof window.NYXEL_loadOutfit === 'function' && window.OUTFIT_MAP) {
       window.NYXEL_loadOutfit(clothes);
     }
@@ -900,22 +904,33 @@
   }
 
   var texCounter=0,texCallbacks={},modelMaterials=[],origTextures=[];
+  var MAT_NAMES=['mat0','mat0.001','mat0.002','mat0.003','mat0.004','mat0.005'];
+  var materialByName={};
 
   function saveOrigTextures(){
-    modelMaterials=[];origTextures=[];
+    modelMaterials=[];origTextures=[];materialByName={};
     if(!pivot)return;
-    pivot.traverse(function(c){if(c.isMesh&&c.material)modelMaterials.push(c.material);});
+    pivot.traverse(function(c){
+      if(!c.isMesh||!c.material)return;
+      var nm=c.material.name||'';
+      if(MAT_NAMES.indexOf(nm)<0)return;
+      modelMaterials.push(c.material);
+      materialByName[nm]=c.material;
+      var t=c.material.map;
+      console.log('[tex] mat'+modelMaterials.length+': '+nm+(t?' '+t.image.width+'x'+t.image.height:' sin tex'));
+    });
     origTextures=modelMaterials.map(function(m){return m.map?m.map.clone():null;});
+    console.log('[tex] guardados '+modelMaterials.length+' materiales del modelo');
   }
 
   function fetchOutfitTexture(file){
     return new Promise(function(resolve){
       var bridge=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.nyxel;
-      if(!bridge){resolve(null);return;}
+      if(!bridge){console.log('[tex] no bridge');resolve(null);return;}
       var rid=++texCounter;
       texCallbacks[rid]=resolve;
       bridge.postMessage({t:'fetchOutfitTexture',file:file,requestID:rid});
-      setTimeout(function(){if(texCallbacks[rid]){delete texCallbacks[rid];resolve(null);}},30000);
+      setTimeout(function(){if(texCallbacks[rid]){delete texCallbacks[rid];console.log('[tex] timeout: '+file);resolve(null);}},30000);
     });
   }
 
@@ -925,28 +940,52 @@
   };
 
   window.NYXEL_loadOutfit=function(clothesIDs){
-    if(!pivot||!window.OUTFIT_MAP)return;
+    var statusEl=window._texStatusEl;
+    if(!pivot||!window.OUTFIT_MAP){
+      console.log('[tex] skip: pivot='+!!pivot+' MAP='+!!window.OUTFIT_MAP);
+      if(statusEl)statusEl.textContent='';
+      return;
+    }
     var map=window.OUTFIT_MAP;
-    for(var i=0;i<clothesIDs.length;i++){
+    var matched=[],total=clothesIDs.length;
+    for(var i=0;i<total;i++){
       var entry=map[String(clothesIDs[i])];
-      if(!entry)continue;
-      (function(e){
+      if(entry)matched.push({id:clothesIDs[i],e:entry});
+      else console.log('[tex] sin mapa: '+clothesIDs[i]);
+    }
+    console.log('[tex] encontrados '+matched.length+'/'+total);
+    if(!matched.length){
+      if(statusEl)statusEl.textContent='Sin texturas (0/'+total+')';
+      return;
+    }
+    if(statusEl)statusEl.textContent='Cargando texturas '+matched.length+'/'+total+'…';
+    var applied=0,failed=0;
+    function upd(){
+      if(!statusEl)return;
+      if(applied+failed>=matched.length)statusEl.textContent=applied?applied+'/'+matched.length+' texturas aplicadas'+(failed?' · '+failed+' fallidas':''):'Error cargando texturas';
+      else statusEl.textContent='Cargando… '+(applied+failed)+'/'+matched.length;
+    }
+    for(var j=0;j<matched.length;j++){
+      (function(id,e){
+        var matName=MAT_NAMES[e.m];
+        var mat=matName?materialByName[matName]:null;
+        if(!mat&&e.m>=0&&e.m<modelMaterials.length)mat=modelMaterials[e.m];
         fetchOutfitTexture(e.f).then(function(b64){
-          if(!b64||!pivot)return;
+          if(!b64||!pivot){console.log('[tex] descarga falló: '+id);failed++;upd();return;}
+          console.log('[tex] descargado: '+id+' ('+b64.length+' chars) -> '+e.f);
           var img=new Image();
           img.onload=function(){
             var tex=new THREE.Texture(img);
-            tex.flipY=false;
-            tex.encoding=THREE.sRGBEncoding;
-            tex.needsUpdate=true;
-            if(e.m>=0&&e.m<modelMaterials.length){
-              modelMaterials[e.m].map=tex;
-              modelMaterials[e.m].needsUpdate=true;
-            }
+            tex.flipY=false;tex.encoding=THREE.sRGBEncoding;tex.needsUpdate=true;
+            if(mat){mat.map=tex;mat.needsUpdate=true;applied++;
+              console.log('[tex] aplicado: '+id+' -> '+(matName||'mat'+e.m)+' ('+img.width+'x'+img.height+')');
+            }else{console.log('[tex] mat no encontrado: '+e.m);failed++;}
+            upd();
           };
+          img.onerror=function(){console.log('[tex] img decode falló: '+id);failed++;upd();};
           img.src='data:image/webp;base64,'+b64;
         });
-      })(entry);
+      })(matched[j].id,matched[j].e);
     }
   };
 
@@ -957,6 +996,7 @@
         modelMaterials[i].needsUpdate=true;
       }
     }
+    console.log('[tex] texturas restauradas');
   };
 })();
 </script>

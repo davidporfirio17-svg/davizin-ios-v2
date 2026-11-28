@@ -91,8 +91,16 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
     private func pushOutfitMap() {
         guard let url = Bundle.main.url(forResource: "outfit_textures", withExtension: "json"),
               let data = try? Data(contentsOf: url),
-              let json = String(data: data, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("window.OUTFIT_MAP = \(json);", completionHandler: nil)
+              let json = String(data: data, encoding: .utf8) else {
+            print("[Modes3DView] outfit_textures.json not found in bundle")
+            return
+        }
+        let js = "window.OUTFIT_MAP = \(json); console.log('[tex] OUTFIT_MAP: '+Object.keys(window.OUTFIT_MAP).length+' items');"
+        webView.evaluateJavaScript(js) { _, error in
+            if let error {
+                print("[Modes3DView] pushOutfitMap error: \(error.localizedDescription)")
+            }
+        }
     }
 
     func userContentController(_ u: WKUserContentController, didReceive message: WKScriptMessage) {
