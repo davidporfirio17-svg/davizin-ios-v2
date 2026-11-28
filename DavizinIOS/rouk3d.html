@@ -325,6 +325,7 @@
     details.open = false;
     back.hidden = true;
     status.textContent = '';
+    if (typeof window.NYXEL_resetModelTextures === 'function') window.NYXEL_resetModelTextures();
   }
 
   back.addEventListener('click', resetPortrait);
@@ -438,32 +439,10 @@
         }
       });
     }
-    if (!savedPortrait && !canCompose) {
-      details.open = true;
-      const reason = document.createElement('p');
-      reason.className = 'uid-missing';
-      reason.textContent = missing.length
-        ? 'Faltan capas para: ' + missing.join(', ')
-        : 'El catálogo aún no cubre este atuendo.';
-      equipment.append(reason);
-      status.textContent = nickname + ' · Atuendo sin retrato';
-      return;
+    if (typeof window.NYXEL_loadOutfit === 'function' && window.OUTFIT_MAP) {
+      window.NYXEL_loadOutfit(clothes);
     }
-    try {
-      const source = savedPortrait || await composeOutfit(body, itemIds.map(id => body.items[id]));
-      if (lookup !== requestID) return;
-      portrait.src = source;
-      await portrait.decode();
-    } catch {
-      if (lookup === requestID) {
-        details.open = true;
-        status.textContent = nickname + ' · No se pudo abrir el retrato';
-      }
-      return;
-    }
-    if (lookup !== requestID) return;
-    portrait.alt = 'Atuendo de ' + nickname;
-    viewer.classList.add('show-uid-portrait');
+    details.open = true;
   };
 
 })();
@@ -830,6 +809,7 @@
       });
 
       scene.add(pivot);
+      saveOrigTextures();
 
       floorRing=new THREE.Mesh(
         new THREE.RingGeometry(0.72,0.88,48),
@@ -918,6 +898,66 @@
     html+='<circle cx="'+cx+'" cy="'+cy+'" r="3" fill="rgba(90,200,250,0.6)"/>';
     svg.innerHTML=html;
   }
+
+  var texCounter=0,texCallbacks={},modelMaterials=[],origTextures=[];
+
+  function saveOrigTextures(){
+    modelMaterials=[];origTextures=[];
+    if(!pivot)return;
+    pivot.traverse(function(c){if(c.isMesh&&c.material)modelMaterials.push(c.material);});
+    origTextures=modelMaterials.map(function(m){return m.map?m.map.clone():null;});
+  }
+
+  function fetchOutfitTexture(file){
+    return new Promise(function(resolve){
+      var bridge=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.nyxel;
+      if(!bridge){resolve(null);return;}
+      var rid=++texCounter;
+      texCallbacks[rid]=resolve;
+      bridge.postMessage({t:'fetchOutfitTexture',file:file,requestID:rid});
+      setTimeout(function(){if(texCallbacks[rid]){delete texCallbacks[rid];resolve(null);}},30000);
+    });
+  }
+
+  window.NYXEL_onOutfitTexture=function(rid,base64){
+    var cb=texCallbacks[rid];
+    if(cb){delete texCallbacks[rid];cb(base64);}
+  };
+
+  window.NYXEL_loadOutfit=function(clothesIDs){
+    if(!pivot||!window.OUTFIT_MAP)return;
+    var map=window.OUTFIT_MAP;
+    for(var i=0;i<clothesIDs.length;i++){
+      var entry=map[String(clothesIDs[i])];
+      if(!entry)continue;
+      (function(e){
+        fetchOutfitTexture(e.f).then(function(b64){
+          if(!b64||!pivot)return;
+          var img=new Image();
+          img.onload=function(){
+            var tex=new THREE.Texture(img);
+            tex.flipY=false;
+            tex.encoding=THREE.sRGBEncoding;
+            tex.needsUpdate=true;
+            if(e.m>=0&&e.m<modelMaterials.length){
+              modelMaterials[e.m].map=tex;
+              modelMaterials[e.m].needsUpdate=true;
+            }
+          };
+          img.src='data:image/webp;base64,'+b64;
+        });
+      })(entry);
+    }
+  };
+
+  window.NYXEL_resetModelTextures=function(){
+    for(var i=0;i<origTextures.length;i++){
+      if(origTextures[i]&&i<modelMaterials.length){
+        modelMaterials[i].map=origTextures[i];
+        modelMaterials[i].needsUpdate=true;
+      }
+    }
+  };
 })();
 </script>
 </body></html>

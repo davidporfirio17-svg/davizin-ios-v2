@@ -21,6 +21,7 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
     weak var delegate: Modes3DViewDelegate?
     var onFetchPlayerInfo: ((String, String, @escaping ([String: Any]?) -> Void) -> Void)?
     var onFetchAsset: ((String, @escaping (String?) -> Void) -> Void)?
+    var onFetchOutfitTexture: ((String, @escaping (String?) -> Void) -> Void)?
     private let webView: WKWebView
     private var pendingModes: [DavizinMode] = []
     private var pendingHolos: [[String: Any]] = []
@@ -84,6 +85,14 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
         loaded = true
         pushModes()
         pushHolos()
+        pushOutfitMap()
+    }
+
+    private func pushOutfitMap() {
+        guard let url = Bundle.main.url(forResource: "outfit_textures", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.OUTFIT_MAP = \(json);", completionHandler: nil)
     }
 
     func userContentController(_ u: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -116,6 +125,26 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
             }
             if let onFetchAsset {
                 onFetchAsset(itemID, deliver)
+            } else {
+                deliver(nil)
+            }
+            return
+        }
+        if t == "fetchOutfitTexture" {
+            guard let requestID = body["requestID"] as? Int,
+                  let file = body["file"] as? String,
+                  !file.isEmpty else { return }
+            let deliver: (String?) -> Void = { [weak self] base64 in
+                let safe = base64 ?? "null"
+                let js = safe == "null"
+                    ? "window.NYXEL_onOutfitTexture && window.NYXEL_onOutfitTexture(\(requestID), null);"
+                    : "window.NYXEL_onOutfitTexture && window.NYXEL_onOutfitTexture(\(requestID), '\(safe)');"
+                DispatchQueue.main.async { [weak self] in
+                    self?.webView.evaluateJavaScript(js, completionHandler: nil)
+                }
+            }
+            if let onFetchOutfitTexture {
+                onFetchOutfitTexture(file, deliver)
             } else {
                 deliver(nil)
             }

@@ -572,6 +572,9 @@ final class ViewController: UIViewController {
                 completion(data.base64EncodedString())
             }
         }
+        screen.onFetchOutfitTexture = { [weak self] file, completion in
+            self?.loadOutfitTexture(file: file, completion: completion)
+        }
         screen.setModes(modes)
         let holoModes = DavizinModeCatalog.holoEnabledModes(for: selectedGame)
         screen.setHolos(holoModes)
@@ -991,6 +994,28 @@ final class ViewController: UIViewController {
         ])
         close.addAction(UIAction { [weak vc] _ in vc?.dismiss(animated: true) }, for: .touchUpInside)
         present(vc, animated: true)
+    }
+
+    private func loadOutfitTexture(file: String, completion: @escaping (String?) -> Void) {
+        let clean = file.replacingOccurrences(of: "..", with: "")
+        guard clean.hasPrefix("outfits/"), clean.hasSuffix(".webp") else {
+            completion(nil)
+            return
+        }
+        guard let url = URL(string: "https://raw.githubusercontent.com/davidporfirio17-svg/nyxel-ff-assets/main/\(clean)") else {
+            completion(nil)
+            return
+        }
+        URLSession.shared.dataTask(with: url) { data, response, error in
+            guard let data, error == nil,
+                  let http = response as? HTTPURLResponse,
+                  http.statusCode == 200 else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let b64 = data.base64EncodedString()
+            DispatchQueue.main.async { completion(b64) }
+        }.resume()
     }
 
 }
