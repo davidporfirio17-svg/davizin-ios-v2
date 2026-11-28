@@ -293,13 +293,26 @@
     selectedHolo=id;
     document.querySelectorAll('.holo-card').forEach(function(c){c.classList.toggle('sel',c===el);});
     nhaptic('light');
+    if(id && selectedIdx<0){
+      document.getElementById('activate').hidden=false;
+      resetHold();
+    } else if(!id && selectedIdx<0){
+      document.getElementById('activate').hidden=true;
+    }
     updateActLabel();
   }
 
   function updateActLabel(){
     var actzone=document.getElementById('actzone');
     var actnote=document.getElementById('actnote');
-    if(selectedIdx<0)return;
+    if(selectedIdx<0){
+      if(selectedHolo){
+        var hn='';HOLOS.forEach(function(h){if(h.id===selectedHolo)hn=h.name;});
+        actzone.textContent='HOLOGRAMA · '+hn;
+        if(actnote)actnote.textContent='Solo holograma, sin zona de mira';
+      }
+      return;
+    }
     var o=currentItems[selectedIdx];var z=o.zone;
     var label=z?(ZLABEL[z]||z):o.name.toUpperCase();
     if(selectedHolo){
@@ -377,20 +390,24 @@
   var holding=false,hstart=0,hraf=0,done=false,DUR=1800;
   function resetHold(){holding=false;done=false;if(hraf)cancelAnimationFrame(hraf);
     fill.style.width='0%';holdbtn.classList.remove('armed','done');
-    hlabel.textContent=selectedHolo?'◉ Mantén para inyectar 2 en 1':'◉ Mantén para inyectar';astate.textContent='Listo para preparar';}
+    if(selectedHolo&&selectedIdx<0){hlabel.textContent='◉ Mantén para inyectar holograma';}
+    else{hlabel.textContent=selectedHolo?'◉ Mantén para inyectar 2 en 1':'◉ Mantén para inyectar';}
+    astate.textContent='Listo para preparar';}
   function tick(){if(!holding)return;
     var p=Math.min(1,(performance.now()-hstart)/DUR);fill.style.width=(p*100)+'%';
     astate.textContent='Preparando entorno… '+Math.round(p*100)+'%';hlabel.textContent='Inyectando…';
     if(p>=1){finishHold();return;}hraf=requestAnimationFrame(tick);}
-  function startHold(e){if(done||selectedIdx<0)return;e.preventDefault();holding=true;hstart=performance.now();holdbtn.classList.add('armed');hraf=requestAnimationFrame(tick);}
+  function startHold(e){if(done||(selectedIdx<0&&!selectedHolo))return;e.preventDefault();holding=true;hstart=performance.now();holdbtn.classList.add('armed');hraf=requestAnimationFrame(tick);}
   function endHold(){if(done||!holding)return;resetHold();}
   function finishHold(){holding=false;done=true;fill.style.width='100%';
     holdbtn.classList.remove('armed');holdbtn.classList.add('done');
     hlabel.textContent='✓ Iniciando inyección…';astate.textContent='Enviando';
     if(navigator.vibrate)navigator.vibrate(30);nhaptic('heavy');
-    var o=currentItems[selectedIdx];
-    try{if(o&&window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.nyxel){
-      window.webkit.messageHandlers.nyxel.postMessage({t:'inject',id:o.id,name:o.name,holo:selectedHolo});}}catch(e){}
+    var bridge=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.nyxel;
+    try{if(bridge){
+      if(selectedIdx>=0){var o=currentItems[selectedIdx];bridge.postMessage({t:'inject',id:o.id,name:o.name,holo:selectedHolo});}
+      else if(selectedHolo){bridge.postMessage({t:'inject',id:'',name:'',holo:selectedHolo});}
+    }}catch(e){}
     setTimeout(resetHold,2600);
   }
   holdbtn.addEventListener('pointerdown',startHold);

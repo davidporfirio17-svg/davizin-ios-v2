@@ -682,21 +682,59 @@ class InjectorService {
         var container: String?
 
         if pairingRequired {
-            // iOS 27+: cache → Discovery → MCM corto → AirLift
+            // iOS 27+: cache → (Discovery || MCM en paralelo) → AirLift
             if let cached = cachedContainerPath(for: bid) {
                 container = cached
                 NyxelActivityLog.record("DIAG container from cache: \(cached)")
             }
 
-            if container == nil, let discovered = DavizinDiscoverContainerPath(bid) {
-                container = discovered
-                cacheContainerPath(discovered, for: bid)
-                NyxelActivityLog.record("DIAG container via Discovery (fast): \(discovered)")
-            }
-
             if container == nil {
-                container = getContainerPathWithTimeout(bundleID: bid, timeout: 3, error: &mcmErr)
-                if let c = container { cacheContainerPath(c, for: bid) }
+                let lock = NSLock()
+                var parallelResult: String?
+                var parallelSource = ""
+                let done = DispatchSemaphore(value: 0)
+
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let d = DavizinDiscoverContainerPath(bid)
+                    lock.lock()
+                    if let d, parallelResult == nil { parallelResult = d; parallelSource = "Discovery" }
+                    lock.unlock()
+                    done.signal()
+                }
+
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let r = MCMContainerLookupResult()
+                    let mcmDone = DispatchSemaphore(value: 0)
+                    Self.mcmLookupQueue.async {
+                        var e: NSString?
+                        r.store(path: DavizinGetContainerPath(bid as NSString, &e), error: e as String?)
+                        mcmDone.signal()
+                    }
+                    if mcmDone.wait(timeout: .now() + 5) == .success, let p = r.snapshot().path {
+                        lock.lock()
+                        if parallelResult == nil { parallelResult = p; parallelSource = "MCM" }
+                        lock.unlock()
+                    }
+                    done.signal()
+                }
+
+                done.wait()
+                lock.lock()
+                if parallelResult == nil {
+                    lock.unlock()
+                    done.wait()
+                    lock.lock()
+                }
+                container = parallelResult
+                let src = parallelSource
+                lock.unlock()
+
+                if let c = container {
+                    cacheContainerPath(c, for: bid)
+                    NyxelActivityLog.record("DIAG container via \(src) (parallel): \(c)")
+                } else {
+                    mcmErr = "Discovery+MCM parallel: ambos fallaron"
+                }
             }
 
             if container == nil {

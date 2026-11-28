@@ -1041,6 +1041,16 @@ extension ViewController: GameSelectionViewDelegate {
 
 extension ViewController: Modes3DViewDelegate {
     func modes3DView(_ view: Modes3DView, didRequestInjectModeId id: String, name: String, holo: String) {
+        if id.isEmpty && !holo.isEmpty {
+            let holoModes = DavizinModeCatalog.holoEnabledModes(for: selectedGame)
+            guard let mode = holoModes.first(where: { $0.id == holo }) else { return }
+            selectedMode = mode
+            onModeSelected?(mode)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.onOperation?(.inject)
+            }
+            return
+        }
         let modes = DavizinModeCatalog.regularEnabledModes(for: selectedGame)
         guard let mode = modes.first(where: { $0.id == id }) ?? modes.first(where: { $0.displayName == name }) else { return }
         selectedMode = mode
