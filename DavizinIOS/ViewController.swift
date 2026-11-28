@@ -559,6 +559,19 @@ final class ViewController: UIViewController {
             }
             fetch(uid, region, completion)
         }
+        screen.onFetchAsset = { [weak self] itemID, completion in
+            guard let fetch = self?.onFreeFireAsset else {
+                completion(nil)
+                return
+            }
+            fetch(itemID) { image in
+                guard let image, let data = image.pngData() else {
+                    completion(nil)
+                    return
+                }
+                completion(data.base64EncodedString())
+            }
+        }
         screen.setModes(modes)
         let holoModes = DavizinModeCatalog.holoEnabledModes(for: selectedGame)
         screen.setHolos(holoModes)

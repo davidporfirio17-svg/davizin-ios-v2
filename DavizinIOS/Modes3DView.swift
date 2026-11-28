@@ -20,6 +20,7 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
 
     weak var delegate: Modes3DViewDelegate?
     var onFetchPlayerInfo: ((String, String, @escaping ([String: Any]?) -> Void) -> Void)?
+    var onFetchAsset: ((String, @escaping (String?) -> Void) -> Void)?
     private let webView: WKWebView
     private var pendingModes: [DavizinMode] = []
     private var pendingHolos: [[String: Any]] = []
@@ -99,6 +100,26 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
             let name = body["name"] as? String ?? ""
             let holo = body["holo"] as? String ?? ""
             delegate?.modes3DView(self, didRequestInjectModeId: id, name: name, holo: holo)
+        }
+        if t == "fetchAsset" {
+            guard let requestID = body["requestID"] as? Int,
+                  let itemID = body["itemID"] as? String,
+                  !itemID.isEmpty else { return }
+            let deliver: (String?) -> Void = { [weak self] base64 in
+                let safe = base64 ?? "null"
+                let js = safe == "null"
+                    ? "window.NYXEL_onAsset && window.NYXEL_onAsset(\(requestID), null);"
+                    : "window.NYXEL_onAsset && window.NYXEL_onAsset(\(requestID), '\(safe)');"
+                DispatchQueue.main.async { [weak self] in
+                    self?.webView.evaluateJavaScript(js, completionHandler: nil)
+                }
+            }
+            if let onFetchAsset {
+                onFetchAsset(itemID, deliver)
+            } else {
+                deliver(nil)
+            }
+            return
         }
         if t == "fetchPortraitProfile" {
             guard let requestID = body["requestID"] as? Int,
