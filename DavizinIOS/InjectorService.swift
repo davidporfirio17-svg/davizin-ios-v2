@@ -707,7 +707,8 @@ class InjectorService {
                     let mcmDone = DispatchSemaphore(value: 0)
                     Self.mcmLookupQueue.async {
                         var e: NSString?
-                        r.store(path: DavizinGetContainerPath(bid as NSString, &e), error: e as String?)
+                        let p = DavizinGetContainerPath(bid as NSString, &e)
+                        r.store(path: p as String?, error: e as String?)
                         mcmDone.signal()
                     }
                     if mcmDone.wait(timeout: .now() + 5) == .success, let p = r.snapshot().path {
