@@ -552,6 +552,13 @@ final class ViewController: UIViewController {
 
         let screen = Modes3DView()
         screen.delegate = self
+        screen.onFetchPlayerInfo = { [weak self] uid, region, completion in
+            guard let fetch = self?.onFreeFirePlayerInfo else {
+                completion(nil)
+                return
+            }
+            fetch(uid, region, completion)
+        }
         screen.setModes(modes)
         let holoModes = DavizinModeCatalog.holoEnabledModes(for: selectedGame)
         screen.setHolos(holoModes)

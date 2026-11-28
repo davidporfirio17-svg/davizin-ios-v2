@@ -19,6 +19,7 @@ private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
 final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
 
     weak var delegate: Modes3DViewDelegate?
+    var onFetchPlayerInfo: ((String, String, @escaping ([String: Any]?) -> Void) -> Void)?
     private let webView: WKWebView
     private var pendingModes: [DavizinMode] = []
     private var pendingHolos: [[String: Any]] = []
@@ -98,6 +99,27 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
             let name = body["name"] as? String ?? ""
             let holo = body["holo"] as? String ?? ""
             delegate?.modes3DView(self, didRequestInjectModeId: id, name: name, holo: holo)
+        }
+        if t == "fetchPortraitProfile" {
+            guard let requestID = body["requestID"] as? Int,
+                  let uid = body["uid"] as? String,
+                  uid.range(of: #"^[0-9]{5,15}$"#, options: .regularExpression) != nil else { return }
+            let deliver: ([String: Any]?) -> Void = { [weak self] profile in
+                let payload = profile.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                let json = payload.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+                DispatchQueue.main.async { [weak self] in
+                    self?.webView.evaluateJavaScript(
+                        "window.NYXEL_onPortraitProfile && window.NYXEL_onPortraitProfile(\(requestID), \(json));",
+                        completionHandler: nil
+                    )
+                }
+            }
+            if let onFetchPlayerInfo {
+                onFetchPlayerInfo(uid, "br", deliver)
+            } else {
+                deliver(nil)
+            }
+            return
         }
         if t == "loadModel" {
             let name = body["name"] as? String ?? "rouk"

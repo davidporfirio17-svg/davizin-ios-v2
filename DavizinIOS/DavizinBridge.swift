@@ -95,11 +95,13 @@ final class DavizinBridge {
                 case .success(let s):
                     let info: [String: Any] = [
                         "basicInfo": [
+                            "accountId": s.uid,
                             "nickname": s.nickname ?? "",
                             "level": s.level ?? "",
                             "region": s.region ?? ""
                         ],
                         "profileInfo": [
+                            "avatarId": s.avatarID ?? "",
                             "clothes": s.clothesIDs
                         ]
                     ]
