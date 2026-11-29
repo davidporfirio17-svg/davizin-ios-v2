@@ -32,6 +32,13 @@ enum NyxelConnectivity {
 enum DavizinGame: String, CaseIterable {
     case freeFire = "Free Fire", freeFireMax = "Free Fire MAX"
 
+    var bundleID: String {
+        switch self {
+        case .freeFireMax: return "com.dts.freefiremax"
+        case .freeFire:    return "com.dts.freefireth"
+        }
+    }
+
     var urlSchemes: [URL] {
         switch self {
         case .freeFireMax: return ["freefiremax://", "freefire://"].compactMap(URL.init(string:))

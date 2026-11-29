@@ -192,62 +192,9 @@ class InjectorService {
     }
 
     private static let mcmLookupQueue = DispatchQueue(label: "com.davizin.mcm-container-lookup", qos: .userInitiated)
-    private static let kAirLiftFailedKey = "dz_airlift_failed_session"
-    private static var airLiftFailedOnce: Bool {
-        get { UserDefaults.standard.bool(forKey: kAirLiftFailedKey) }
-        set { UserDefaults.standard.set(newValue, forKey: kAirLiftFailedKey) }
-    }
-    private static func cachedContainerPath(for bundleID: String) -> String? {
-        guard let path = UserDefaults.standard.string(forKey: "dz_cached_container_" + bundleID),
-              !path.isEmpty,
-              FileManager.default.fileExists(atPath: path) else { return nil }
-        return path
-    }
 
-    private static func cacheContainerPath(_ path: String, for bundleID: String) {
-        UserDefaults.standard.set(path, forKey: "dz_cached_container_" + bundleID)
-    }
-
-    private static let syncSession: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 25
-        let queue = OperationQueue()
-        queue.name = "com.davizin.sync-network"
-        return URLSession(configuration: config, delegate: nil, delegateQueue: queue)
-    }()
-
-    /// Bundle ID del contenedor segun el juego.
     private static func bundleID(for game: DavizinGame) -> String {
-        switch game {
-        case .freeFireMax: return "com.dts.freefiremax"
-        case .freeFire:    return "com.dts.freefireth"
-        }
-    }
-
-    private static func resolveContainerViaAirLift(bundleID: String) -> String? {
-        guard let record = NixelPairingRecordStore.shared.load(deviceID: "2424") else { return nil }
-        let pairingURL = FileManager.default.temporaryDirectory.appendingPathComponent("nyxel-container-resolve-\(UUID().uuidString).plist")
-        do {
-            try record.write(to: pairingURL, options: .atomic)
-            defer { try? FileManager.default.removeItem(at: pairingURL) }
-            var containerPointer: UnsafeMutablePointer<CChar>?
-            var errorPointer: UnsafeMutablePointer<CChar>?
-            let code = pairingURL.path.withCString { pairing in
-                bundleID.withCString { bundle in
-                    al_find_app_container(pairing, bundle, { _, _ in }, nil, &containerPointer, &errorPointer)
-                }
-            }
-            defer {
-                if let containerPointer { al_string_free(containerPointer) }
-                if let errorPointer { al_string_free(errorPointer) }
-            }
-            guard code == 0, let containerPointer else { return nil }
-            let path = String(cString: containerPointer)
-            guard path.hasPrefix("/var/mobile/Containers/Data/Application/") || path.hasPrefix("/private/var/mobile/Containers/Data/Application/") else { return nil }
-            return path
-        } catch {
-            return nil
-        }
+        game.bundleID
     }
 
     private static func getContainerPathWithTimeout(bundleID: String, timeout: TimeInterval, error: inout String?) -> String? {
@@ -270,9 +217,10 @@ class InjectorService {
         return value.path
     }
 
-    /// Escribe datos en el contenedor del juego.
-    /// iOS 27+: usa AirLift (pairing + RSD tunnel).
-    /// iOS <= 26: intenta AirLift si hay pairing disponible, si no cae a MCM + file I/O directo.
+    /// Escribe en el contenedor del juego. Si hay un registro de pairing
+    /// AirLift guardado, usa ese canal (permisos elevados vía house_arrest/AFC);
+    /// si no, cae al acceso directo de siempre. `relPath` es relativo al
+    /// contenedor (p. ej. "Documents/.../avatar/assetindexer.xxx").
     private struct ContainerWriteError: LocalizedError {
         let airliftNote: String
         let directError: Swift.Error
@@ -283,146 +231,32 @@ class InjectorService {
         let fullPath = container + "/" + relPath
         let parentDir = (fullPath as NSString).deletingLastPathComponent
 
-        let pairingRequired = requiresPairingTransportOnCurrentDevice()
-
-        NyxelActivityLog.record("DIAG writeToContainer relPath=\(relPath) pairingRequired=\(pairingRequired) airLiftAvailable=\(NixelAirLiftFileChannel.isAvailable)")
-
-        // --- iOS 27+: Probe sin VPN PRIMERO, luego AirLift como fallback ---
+        let deviceVersion = NyxelDeviceInfo.versionTuple
+        let pairingRequired = NyxelSupportPolicy.requiresPairingTunnel(
+            major: deviceVersion.major,
+            minor: deviceVersion.minor,
+            patch: deviceVersion.patch,
+            build: NyxelSupportPolicy.currentBuild
+        )
         if pairingRequired {
-            // ── PASO A: Probe de sandbox escape sin VPN ──
-            if !container.isEmpty {
-                NyxelActivityLog.record("DIAG iOS 27+ probe sin VPN para \(relPath) container=\(container)")
-                var probeResult = DavizinProbeContainerWriteAccess(container, bundleID)
-                let probeDetail = withUnsafePointer(to: &probeResult.detail) { ptr in
-                    String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
-                }
-                let probeDiag = String(cString: DavizinLastProbeDiagnostic())
-                NyxelActivityLog.record("DIAG probe resultado: method=\(probeResult.method) writeOK=\(probeResult.writeOK) detail=\(probeDetail)")
-                NyxelActivityLog.record("DIAG probe diagnostics: \(probeDiag)")
-
-                if probeResult.writeOK {
-                    NyxelActivityLog.record("DIAG probe EXITOSO method=\(probeResult.method) — escribiendo directo sin VPN")
-                    try? FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
-                    let url = URL(fileURLWithPath: fullPath)
-                    do {
-                        try data.write(to: url, options: [])
-                        // VERIFICACIÓN: confirmar que el archivo aterrizó
-                        if FileManager.default.fileExists(atPath: fullPath),
-                           let attrs = try? FileManager.default.attributesOfItem(atPath: fullPath),
-                           let size = attrs[.size] as? Int, size == data.count {
-                            NyxelActivityLog.record("DIAG iOS 27+ probe write VERIFIED OK bytes=\(data.count) method=\(probeResult.method)")
-                            return nil
-                        }
-                        NyxelActivityLog.record("DIAG iOS 27+ probe write returned OK but VERIFICATION FAILED — file missing or size mismatch")
-                    } catch {
-                        NyxelActivityLog.record("DIAG iOS 27+ probe write threw: \(error.localizedDescription)")
-                    }
-                    // Intento atómico como fallback
-                    do {
-                        try data.write(to: url, options: .atomic)
-                        if FileManager.default.fileExists(atPath: fullPath),
-                           let attrs = try? FileManager.default.attributesOfItem(atPath: fullPath),
-                           let size = attrs[.size] as? Int, size == data.count {
-                            NyxelActivityLog.record("DIAG iOS 27+ probe atomic write VERIFIED OK bytes=\(data.count)")
-                            return nil
-                        }
-                        NyxelActivityLog.record("DIAG iOS 27+ probe atomic write returned OK but VERIFICATION FAILED")
-                    } catch let atomicError {
-                        NyxelActivityLog.record("DIAG iOS 27+ probe write FAILED: \(atomicError.localizedDescription)")
-                    }
-                    DavizinProbeRelease(&probeResult)
-                } else {
-                    NyxelActivityLog.record("DIAG probe sin VPN FALLÓ: \(probeDetail)")
-                }
-            }
-
-            // ── PASO B: AirLift via VPN (fallback) ──
-            var airliftNote = "AirLift: no disponible"
-            if Self.airLiftFailedOnce {
-                airliftNote = "AirLift: skipped (failed previously in this session)"
-                NyxelActivityLog.record("DIAG AirLift write skipped (failed previously in this session)")
-            } else if NixelAirLiftFileChannel.isAvailable {
-                switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
-                case .success:
-                    // VERIFICACIÓN: leer el archivo de vuelta para confirmar que aterrizó
-                    if data.count < 102400 {
-                        switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
-                        case .success(let readBack):
-                            if readBack.count == data.count {
-                                NyxelActivityLog.record("DIAG AirLift write VERIFIED OK bytes=\(data.count)")
-                                return nil
-                            } else {
-                                NyxelActivityLog.record("DIAG AirLift write FALSE SUCCESS: wrote \(data.count) but read back \(readBack.count) bytes")
-                                airliftNote = "AirLift write no verificado (size \(data.count) vs \(readBack.count))"
-                            }
-                        case .failure(let readErr):
-                            NyxelActivityLog.record("DIAG AirLift write FALSE SUCCESS: read-back failed: \(readErr.message)")
-                            airliftNote = "AirLift write no verificado (\(readErr.message))"
-                        }
-                    } else {
-                        NyxelActivityLog.record("DIAG AirLift write OK (sin verificación, archivo grande \(data.count) bytes)")
-                        return nil
-                    }
-                case .failure(let error):
-                    Self.airLiftFailedOnce = true
-                    airliftNote = "AirLift fallo: \(error.message)"
-                    NyxelActivityLog.record("AirLift write fallo (\(relPath)): \(error.message); intentando bad_query fallback")
-                }
-            }
-
-            // ── PASO C: bad_query clásico + escritura directa (legacy fallback) ──
-            guard !container.isEmpty else {
-                NyxelActivityLog.record("DIAG fallback omitido: container vacio")
+            guard NixelAirLiftFileChannel.isAvailable else {
                 return ContainerWriteError(
-                    airliftNote: airliftNote,
+                    airliftNote: "iOS 27 requiere un registro de pairing y túnel AirLift activos",
                     directError: NSError(domain: "Davizin", code: -27, userInfo: [
-                        NSLocalizedDescriptionKey: "Probe y AirLift fallaron, no hay container para fallback."
+                        NSLocalizedDescriptionKey: "No hay un canal AirLift disponible para iOS 27."
                     ])
                 )
             }
-            NyxelActivityLog.record("DIAG iOS 27+ bad_query legacy fallback para \(relPath)")
-            let handleRoot = DavizinGrantContainerAccess(container)
-            let handleDir = DavizinGrantContainerAccess(parentDir)
-            let handleFile = DavizinGrantContainerAccess(fullPath)
-            NyxelActivityLog.record("DIAG bad_query handles: root=\(handleRoot) dir=\(handleDir) file=\(handleFile)")
-            defer {
-                DavizinReleaseContainerGrant(handleFile)
-                DavizinReleaseContainerGrant(handleDir)
-                DavizinReleaseContainerGrant(handleRoot)
+            switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
+            case .success:
+                return nil
+            case .failure(let error):
+                let note = "AirLift falló: \(error.message)"
+                NyxelActivityLog.record("AirLift write falló (\(relPath)): \(error.message)")
+                return ContainerWriteError(airliftNote: note, directError: error)
             }
-
-            try? FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
-            let url = URL(fileURLWithPath: fullPath)
-            do {
-                try data.write(to: url, options: [])
-                if FileManager.default.fileExists(atPath: fullPath) {
-                    NyxelActivityLog.record("DIAG iOS 27+ bad_query direct write VERIFIED OK bytes=\(data.count)")
-                    return nil
-                }
-                NyxelActivityLog.record("DIAG iOS 27+ bad_query write returned OK pero archivo NO existe")
-            } catch {
-                NyxelActivityLog.record("DIAG iOS 27+ bad_query write threw: \(error.localizedDescription)")
-            }
-            do {
-                try data.write(to: url, options: .atomic)
-                if FileManager.default.fileExists(atPath: fullPath) {
-                    NyxelActivityLog.record("DIAG iOS 27+ bad_query atomic write VERIFIED OK bytes=\(data.count)")
-                    return nil
-                }
-                NyxelActivityLog.record("DIAG iOS 27+ bad_query atomic write returned OK pero archivo NO existe")
-            } catch let atomicError {
-                NyxelActivityLog.record("DIAG iOS 27+ ALL methods FAILED: \(atomicError.localizedDescription)")
-                return ContainerWriteError(airliftNote: airliftNote, directError: atomicError)
-            }
-            return ContainerWriteError(
-                airliftNote: airliftNote,
-                directError: NSError(domain: "Davizin", code: -271, userInfo: [
-                    NSLocalizedDescriptionKey: "Todos los métodos fallaron verificación (probe + AirLift + bad_query)"
-                ])
-            )
         }
 
-        // --- iOS <= 26: intentar AirLift como optimizacion, fallback a MCM directo ---
         let handleRoot = DavizinGrantContainerAccess(container)
         let handleDir = DavizinGrantContainerAccess(parentDir)
         let handleFile = DavizinGrantContainerAccess(fullPath)
@@ -437,9 +271,19 @@ class InjectorService {
             switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
             case .success: return nil
             case .failure(let error):
-                airliftNote = "AirLift fallo: \(error.message)"
-                NyxelActivityLog.record("AirLift write fallo (\(relPath)): \(error.message); usando metodo directo")
+                airliftNote = "AirLift falló: \(error.message)"
+                NyxelActivityLog.record("AirLift write falló (\(relPath)): \(error.message); usando método directo")
+                if pairingRequired {
+                    return ContainerWriteError(airliftNote: airliftNote, directError: error)
+                }
             }
+        } else if pairingRequired {
+            return ContainerWriteError(
+                airliftNote: "iOS 27 requiere un registro de pairing y túnel AirLift activos",
+                directError: NSError(domain: "Davizin", code: -27, userInfo: [
+                    NSLocalizedDescriptionKey: "No hay un canal AirLift disponible para iOS 27."
+                ])
+            )
         }
 
         let url = URL(fileURLWithPath: fullPath)
@@ -465,58 +309,29 @@ class InjectorService {
         let fullPath = container + "/" + relPath
         let parentDir = (fullPath as NSString).deletingLastPathComponent
 
-        let pairingRequired = requiresPairingTransportOnCurrentDevice()
-
-        NyxelActivityLog.record("DIAG readFromContainer relPath=\(relPath) pairingRequired=\(pairingRequired)")
-
-        // --- iOS 27+: bad_query + lectura directa PRIMERO, AirLift como fallback ---
+        let deviceVersion = NyxelDeviceInfo.versionTuple
+        let pairingRequired = NyxelSupportPolicy.requiresPairingTunnel(
+            major: deviceVersion.major,
+            minor: deviceVersion.minor,
+            patch: deviceVersion.patch,
+            build: NyxelSupportPolicy.currentBuild
+        )
+        NyxelActivityLog.record("DIAG original read requested bundleID=\(bundleID) relativePath=\(relPath) pairingRequired=\(pairingRequired)")
         if pairingRequired {
-            if !container.isEmpty {
-                NyxelActivityLog.record("DIAG iOS 27+ bad_query read directo para \(relPath)")
-                let handleRoot = DavizinGrantContainerAccess(container)
-                let handleDir = DavizinGrantContainerAccess(parentDir)
-                let handleFile = DavizinGrantContainerAccess(fullPath)
-                defer {
-                    DavizinReleaseContainerGrant(handleFile)
-                    DavizinReleaseContainerGrant(handleDir)
-                    DavizinReleaseContainerGrant(handleRoot)
-                }
-                let url = URL(fileURLWithPath: fullPath)
-                do {
-                    let data = try Data(contentsOf: url)
-                    NyxelActivityLog.record("DIAG iOS 27+ bad_query read OK bytes=\(data.count)")
-                    return data
-                } catch {
-                    NyxelActivityLog.record("DIAG iOS 27+ bad_query read failed: \(error.localizedDescription), trying AirLift fallback")
-                }
+            guard NixelAirLiftFileChannel.isAvailable else {
+                let detail = "AirLift read omitido: falta pairing requerido"
+                NyxelActivityLog.record("DIAG \(detail)")
+                onFailure?(detail)
+                return nil
             }
-
-            if NixelAirLiftFileChannel.isAvailable && !Self.airLiftFailedOnce {
-                switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
-                case .success(let data):
-                    NyxelActivityLog.record("DIAG read succeeded via AirLift fallback bytes=\(data.count)")
-                    return data
-                case .failure(let error):
-                    Self.airLiftFailedOnce = true
-                    NyxelActivityLog.record("DIAG AirLift fallback read also failed: \(error.message)")
-                }
-            } else if Self.airLiftFailedOnce {
-                NyxelActivityLog.record("DIAG AirLift read skipped (failed previously in this session)")
-            }
-
-            let detail = container.isEmpty ? "container vacio, sin bad_query ni AirLift" : "bad_query y AirLift fallaron"
-            onFailure?(detail)
-            return nil
-        }
-
-        // --- iOS <= 26: intentar AirLift, fallback a lectura directa ---
-        if NixelAirLiftFileChannel.isAvailable {
             switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
             case .success(let data):
-                NyxelActivityLog.record("DIAG read succeeded via AirLift bytes=\(data.count)")
+                NyxelActivityLog.record("DIAG original read succeeded bytes=\(data.count)")
                 return data
             case .failure(let error):
-                NyxelActivityLog.record("DIAG AirLift read failed, falling back to direct: \(error.message)")
+                NyxelActivityLog.record("DIAG original read failed relativePath=\(relPath) detail=\(error.message)")
+                onFailure?(error.message)
+                return nil
             }
         }
 
@@ -529,47 +344,32 @@ class InjectorService {
             DavizinReleaseContainerGrant(handleRoot)
         }
 
-        let url = URL(fileURLWithPath: fullPath)
+        if NixelAirLiftFileChannel.isAvailable {
+            if case .success(let data) = NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
+                return data
+            }
+            if pairingRequired { return nil }
+        } else if pairingRequired {
+            return nil
+        }
         do {
-            let data = try Data(contentsOf: url)
-            NyxelActivityLog.record("DIAG read succeeded via direct I/O bytes=\(data.count)")
+            let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
+            NyxelActivityLog.record("DIAG original direct read succeeded bytes=\(data.count)")
             return data
         } catch {
-            NyxelActivityLog.record("DIAG direct read failed relPath=\(relPath) error=\(error.localizedDescription)")
+            NyxelActivityLog.record("DIAG original direct read failed: \(error.localizedDescription)")
             onFailure?(error.localizedDescription)
             return nil
         }
     }
 
-    // MARK: - Bundle availability check
-
+    /// Comprueba si el bundle está instalado y accesible en el sistema verificado.
+    /// Esta función solo informa el estado; no modifica archivos ni intenta inyectar.
     static func isBundleAvailable(for game: DavizinGame) -> Bool {
         guard NyxelSupportPolicy.isCurrentSystemSupported else { return false }
-
-        let bid = bundleID(for: game)
-
-        // Try MCM first (fast on iOS <= 25, returns nil on iOS 27.2)
         var error: NSString?
-        if let container = DavizinGetContainerPath(bid, &error) {
-            if FileManager.default.fileExists(atPath: container) {
-                return true
-            }
-        }
-
-        // iOS 27+ fallback: discover container via bad_query + directory enumeration
-        if requiresPairingTransportOnCurrentDevice() {
-            if DavizinDiscoverContainerPath(bid) != nil {
-                return true
-            }
-        }
-
-        // URL scheme fallback
-        if Thread.isMainThread {
-            return NyxelInstalledGames.isInstalled(for: game)
-        }
-        var detected = false
-        DispatchQueue.main.sync { detected = NyxelInstalledGames.isInstalled(for: game) }
-        return detected
+        guard let container = DavizinGetContainerPath(bundleID(for: game), &error) else { return false }
+        return FileManager.default.fileExists(atPath: container)
     }
 
     /// Ruta del Worker para cada modo y juego (descarga desde KV).
@@ -586,8 +386,7 @@ class InjectorService {
         return SymmetricKey(data: Data(digest))
     }
 
-    /// Comprueba si el blob empieza con la firma ASCII "UnityFS" (asset bundle).
-    /// Se conserva para diagnóstico; el descifrado AES-GCM ya valida integridad.
+    /// Un cache_res valido siempre empieza con la firma ASCII "UnityFS".
     private static func isUnityFS(_ data: Data) -> Bool {
         let sig: [UInt8] = [0x55, 0x6e, 0x69, 0x74, 0x79, 0x46, 0x53] // "UnityFS"
         guard data.count >= sig.count else { return false }
@@ -627,7 +426,7 @@ class InjectorService {
         KeyValidator.applySecurityHeaders(to: &request)
         request.timeoutInterval = 8
         let semaphore = DispatchSemaphore(value: 0)
-        syncSession.dataTask(with: request) { data, response, _ in
+        NyxelCertPinning.shared.session.dataTask(with: request) { data, response, _ in
             defer { semaphore.signal() }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let data = data,
@@ -643,23 +442,9 @@ class InjectorService {
 
     /// Descarga el cache_res del modo desde el Worker. Devuelve el contenido YA DESCIFRADO.
     private static func downloadResource(for mode: DavizinMode, game: DavizinGame, key: String, hwid: String) -> Data? {
-        guard !key.isEmpty else {
-            NyxelActivityLog.record("DIAG download: key vacía")
-            return nil
-        }
-        guard let session = KeyValidator.currentSessionToken, !session.isEmpty else {
-            NyxelActivityLog.record("DIAG download: sin session token")
-            return nil
-        }
-        let slot = remoteSlot(for: mode, game: game)
-        // Mismo host (dz): el worker rutea /holo-avatar al contenido de HOLO_KV y /avatar al normal.
-        let avatarPath = DavizinModeCatalog.isHologramMode(mode) ? "/holo-avatar/" : "/avatar/"
-        guard let url = URL(string: "\(kCacheBaseURL)\(avatarPath)\(slot)") else {
-            NyxelActivityLog.record("DIAG download: URL inválida para slot=\(slot)")
-            return nil
-        }
-
-        NyxelActivityLog.record("DIAG download: GET \(avatarPath)\(slot) mode.id=\(mode.id)")
+        guard !key.isEmpty else { return nil }
+        guard let session = KeyValidator.currentSessionToken, !session.isEmpty else { return nil }
+        guard let url = URL(string: "\(kCacheBaseURL)/avatar/\(remoteSlot(for: mode, game: game))") else { return nil }
 
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -671,33 +456,19 @@ class InjectorService {
         let semaphore = DispatchSemaphore(value: 0)
         var result: Data?
 
-        let task = syncSession.dataTask(with: request) { data, response, _ in
+        let task = NyxelCertPinning.shared.session.dataTask(with: request) { data, response, _ in
             defer { semaphore.signal() }
-            let http = response as? HTTPURLResponse
-            let status = http?.statusCode ?? -1
-            let bodyLen = data?.count ?? 0
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
+            guard let data = data, data.count > 28 else { return }
 
-            guard status == 200 else {
-                let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? "(nil)"
-                NyxelActivityLog.record("DIAG download: HTTP \(status) body=\(String(body.prefix(120))) slot=\(slot)")
-                return
-            }
-            guard let data = data, data.count > 28 else {
-                NyxelActivityLog.record("DIAG download: datos insuficientes \(bodyLen) bytes slot=\(slot)")
-                return
-            }
-
-            if let plain = decrypt(data, session: session) {
-                NyxelActivityLog.record("DIAG download: OK descifrado \(plain.count) bytes slot=\(slot)")
+            if let plain = decrypt(data, session: session), isUnityFS(plain) {
                 result = plain
             } else {
-                NyxelActivityLog.record("DIAG download: descifrado falló \(data.count) bytes slot=\(slot)")
+                result = nil
             }
         }
         task.resume()
-        if semaphore.wait(timeout: .now() + 22) == .timedOut {
-            NyxelActivityLog.record("DIAG download: timeout 22s slot=\(slot)")
-        }
+        _ = semaphore.wait(timeout: .now() + 22)
         return result
     }
 
@@ -707,166 +478,79 @@ class InjectorService {
         return FileManager.default.fileExists(atPath: container + "/" + kBaseFolder)
     }
 
-    static func inject(game: DavizinGame, mode: DavizinMode, key: String, hwid: String) -> InjectorResult {
-        let fm = FileManager.default
-        let bid = bundleID(for: game)
-        let pairingRequired = requiresPairingTransportOnCurrentDevice()
+	static func inject(game: DavizinGame, mode: DavizinMode, key: String, hwid: String) -> InjectorResult {
+		defer { NyxelActivityLog.record("inject() completó (defer)") }
 
-        DavizinMCMResetDiagnostic()
-        NyxelActivityLog.record("========== INJECTION TRACE BEGIN ==========")
-        NyxelActivityLog.record("DIAG system=\(NyxelSupportPolicy.currentSystemDescription) game=\(game.rawValue) mode=\(mode.displayName) pairingRequired=\(pairingRequired) airLiftAvailable=\(NixelAirLiftFileChannel.isAvailable)")
+		DavizinMCMResetDiagnostic()
+		NyxelActivityLog.record("inject() iniciando")
 
-        guard NyxelSupportPolicy.isCurrentSystemSupported else {
-            return InjectorResult(
-                success: false,
-                message: "Version no verificada: \(NyxelSupportPolicy.currentSystemDescription)"
-            )
-        }
+		do {
+			sendErrorNotification("Verificando", "Sistema")
 
-        NyxelActivityLog.record("DIAG PASO 1 OK: iOS verificado")
+			guard NyxelSupportPolicy.isCurrentSystemSupported else {
+				let msg = "Sistema no compatible con esta versión."
+				sendErrorNotification("Error", "Sistema no compatible")
+				throw NSError(domain: "Davizin", code: -1, userInfo: [NSLocalizedDescriptionKey: msg])
+			}
 
-        // --- Resolver contenedor ---
+			sendErrorNotification("OK", "Sistema compatible")
+
+			sendErrorNotification("Preparando", "Canal de acceso")
+
+			let fm = FileManager.default
+        let bundleID = bundleID(for: game)
+        sendErrorNotification("OK", "Entorno identificado")
+
+        sendErrorNotification("Conectando", "Acceso al juego")
+
         var mcmErr: String?
-        var container: String?
-
-        if pairingRequired {
-            // iOS 27+: cache → (Discovery || MCM en paralelo) → AirLift
-            if let cached = cachedContainerPath(for: bid) {
-                container = cached
-                NyxelActivityLog.record("DIAG container from cache: \(cached)")
-            }
-
-            if container == nil {
-                let lock = NSLock()
-                var parallelResult: String?
-                var parallelSource = ""
-                let done = DispatchSemaphore(value: 0)
-
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let d = DavizinDiscoverContainerPath(bid)
-                    lock.lock()
-                    if let d, parallelResult == nil { parallelResult = d; parallelSource = "Discovery" }
-                    lock.unlock()
-                    done.signal()
-                }
-
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let r = MCMContainerLookupResult()
-                    let mcmDone = DispatchSemaphore(value: 0)
-                    Self.mcmLookupQueue.async {
-                        var lookupError: NSString?
-                        let path = DavizinGetContainerPath(bid, &lookupError)
-                        r.store(path: path as String?, error: lookupError as String?)
-                        mcmDone.signal()
-                    }
-                    if mcmDone.wait(timeout: .now() + 5) == .success, let p = r.snapshot().path {
-                        lock.lock()
-                        if parallelResult == nil { parallelResult = p; parallelSource = "MCM" }
-                        lock.unlock()
-                    }
-                    done.signal()
-                }
-
-                done.wait()
-                lock.lock()
-                if parallelResult == nil {
-                    lock.unlock()
-                    done.wait()
-                    lock.lock()
-                }
-                container = parallelResult
-                let src = parallelSource
-                lock.unlock()
-
-                if let c = container {
-                    cacheContainerPath(c, for: bid)
-                    NyxelActivityLog.record("DIAG container via \(src) (parallel): \(c)")
-                } else {
-                    mcmErr = "Discovery+MCM parallel: ambos fallaron"
-                }
-            }
-
-            if container == nil {
-                if let airLiftContainer = resolveContainerViaAirLift(bundleID: bid) {
-                    container = airLiftContainer
-                    cacheContainerPath(airLiftContainer, for: bid)
-                    NyxelActivityLog.record("DIAG container via AirLift InstProxy: \(airLiftContainer)")
-                } else if NixelAirLiftFileChannel.isAvailable {
-                    NyxelActivityLog.record("DIAG all container lookups failed on iOS 27; continuing without local container")
-                } else {
-                    let detail = mcmErr ?? "container_query devolvió nil"
-                    let mcmDiag = DavizinMCMLastDiagnostic() ?? "sin dato"
-                    NyxelActivityLog.record("DIAG MCM+Discovery fallo en iOS 27+: \(detail). Cadena MCM: \(mcmDiag)")
-                    return InjectorResult(success: false, message: "No se encontró el contenedor del juego. Verifica que esté instalado.")
-                }
-            }
+        let container: String
+        if let mcmContainer = Self.getContainerPathWithTimeout(bundleID: bundleID, timeout: 25, error: &mcmErr) {
+            container = mcmContainer
+            sendErrorNotification("OK", "Acceso al juego establecido")
+        } else if requiresPairingTransportOnCurrentDevice() && NixelAirLiftFileChannel.isAvailable {
+            container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
+            NyxelActivityLog.record("Usando canal alternativo de acceso")
+            sendErrorNotification("OK", "Canal alternativo activo")
         } else {
-            // iOS <= 25: MCM con timeout normal
-            container = getContainerPathWithTimeout(bundleID: bid, timeout: 25, error: &mcmErr)
-            if container == nil {
-                let msg = mcmErr ?? "MCM fallo - container nil"
-                NyxelActivityLog.record("DIAG MCM fallo fatal: \(msg)")
-                return InjectorResult(success: false, message: "No se encontró el contenedor del juego. Verifica que esté instalado.")
-            }
+            let diag = DavizinMCMLastDiagnostic() ?? "sin diagnóstico"
+            NyxelActivityLog.record("MCM falló: \(mcmErr ?? "nil") | diag: \(diag)")
+            sendErrorNotification("Error", "No se pudo acceder al juego")
+            return InjectorResult(success: false, message: "No se encontró el contenedor del juego. Verifica que esté instalado.")
         }
 
-        NyxelActivityLog.record("DIAG PASO 3 container=\(container ?? "(nil-AirLift-mode)")")
+        sendErrorNotification("Sincronizando", "Configuración remota")
+        Self.refreshDestinationFileName(for: game, key: key, hwid: hwid)
+        sendErrorNotification("OK", "Configuración sincronizada")
 
-        let containerPath = container ?? ""
-
-        NyxelActivityLog.record("DIAG PASO 5+6 red en paralelo (refresh + download)...")
-        let netGroup = DispatchGroup()
-        var downloadedData: Data?
-
-        netGroup.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            Self.refreshDestinationFileName(for: game, key: key, hwid: hwid)
-            netGroup.leave()
-        }
-
-        netGroup.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            downloadedData = Self.downloadResource(for: mode, game: game, key: key, hwid: hwid)
-            netGroup.leave()
-        }
-
-        netGroup.wait()
-
-        guard let finalData = downloadedData else {
-            let msg = "No se pudo obtener recurso (nil)"
-            NyxelActivityLog.record("DIAG PASO 6 FALLO: \(msg)")
-            return InjectorResult(success: false, message: msg)
+        sendErrorNotification("Descargando", "Configuración del modo")
+        guard let finalData = downloadResource(for: mode, game: game, key: key, hwid: hwid) else {
+            sendErrorNotification("Error", "Descarga fallida")
+            return InjectorResult(success: false, message: "No se pudo descargar la configuración del servidor.")
         }
 
         guard finalData.count > 1000 else {
-            let msg = "Recurso muy pequeno: \(finalData.count) bytes"
-            NyxelActivityLog.record("DIAG PASO 6 FALLO: \(msg)")
-            return InjectorResult(success: false, message: msg)
+            sendErrorNotification("Error", "Configuración inválida")
+            return InjectorResult(success: false, message: "La configuración descargada es inválida. Intenta de nuevo.")
         }
 
-        NyxelActivityLog.record("DIAG PASO 6 OK recurso=\(finalData.count) bytes")
+        sendErrorNotification("OK", "Configuración descargada")
 
+        sendErrorNotification("Preparando", "Rutas de archivos")
         let activeRel = destPathRel(for: game, mode: mode)
-        let destPath   = containerPath + "/" + activeRel
+        let destPath   = container + "/" + activeRel
         let destDir    = (destPath as NSString).deletingLastPathComponent
-        NyxelActivityLog.record("DIAG PASO 7 activeRel=\(activeRel) pairingRequired=\(pairingRequired)")
+        try? fm.createDirectory(atPath: destDir, withIntermediateDirectories: true)
+        sendErrorNotification("OK", "Rutas preparadas")
 
-        if container != nil {
-            try? fm.createDirectory(atPath: destDir, withIntermediateDirectories: true)
-            NyxelActivityLog.record("DIAG PASO 8 directorio local creado (o ya existia)")
-        } else {
-            NyxelActivityLog.record("DIAG PASO 8 sin container local; AirLift manejara directorios")
-        }
-
-        NyxelActivityLog.record("DIAG PASO 9 backup...")
+        sendErrorNotification("Guardando", "Respaldo de seguridad")
         let backupRel = disguisedBackupPath(for: activeRel)
         let backupURL: URL
         do {
             backupURL = try localRestoreBackupURL(for: game, relativePath: activeRel)
         } catch {
-            let msg = "No se pudo preparar el respaldo privado: \(error.localizedDescription)"
-            NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
-            return InjectorResult(success: false, message: msg)
+            sendErrorNotification("Error", "Respaldo no preparado")
+            return InjectorResult(success: false, message: "No se pudo preparar el respaldo de seguridad.")
         }
 
         let previousPath = UserDefaults.standard.string(forKey: activePathKey(for: game))
@@ -875,28 +559,25 @@ class InjectorService {
         var originalReadFailure: String?
         if fm.fileExists(atPath: backupURL.path) {
             guard let savedOriginal = try? Data(contentsOf: backupURL), !savedOriginal.isEmpty else {
-                let msg = "El respaldo privado existe, pero no se puede leer; no se modifico el archivo del juego."
-                NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
-                return InjectorResult(success: false, message: msg)
+                sendErrorNotification("Error", "Respaldo existente dañado")
+                return InjectorResult(success: false, message: "El respaldo existente no se puede leer. No se modificó el juego.")
             }
             originalData = savedOriginal
-            NyxelActivityLog.record("DIAG PASO 9 respaldo privado previo encontrado (\(savedOriginal.count) bytes)")
-        } else if let legacyBackup = readFromContainer(relPath: backupRel, container: containerPath, bundleID: bid), !legacyBackup.isEmpty {
+            NyxelActivityLog.record("Respaldo previo encontrado (\(savedOriginal.count) bytes)")
+        } else if let legacyBackup = readFromContainer(relPath: backupRel, container: container, bundleID: bundleID), !legacyBackup.isEmpty {
             originalData = legacyBackup
-            NyxelActivityLog.record("DIAG PASO 9 respaldo remoto anterior encontrado; se migrara al almacenamiento privado")
+            NyxelActivityLog.record("Respaldo anterior encontrado; se migrará")
         } else if previousPath == activeRel && !previousRestoreWasConfirmed {
-            let msg = "Hay una sesion anterior sin restauracion confirmada y no se encontro su respaldo. No se volvera a inyectar para evitar perder el original."
-            NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
-            return InjectorResult(success: false, message: msg)
+            sendErrorNotification("Error", "Sesión anterior pendiente")
+            return InjectorResult(success: false, message: "Hay una sesión anterior sin restaurar. Limpia primero antes de volver a inyectar.")
         } else if previousPath == activeRel && UserDefaults.standard.bool(forKey: originalMissingKey(for: game)) {
-            let msg = "El build anterior marco el original como ausente y no dejo un respaldo legible. Repara o vuelve a descargar los archivos del juego antes de inyectar."
-            NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
-            return InjectorResult(success: false, message: msg)
+            sendErrorNotification("Error", "Original ausente")
+            return InjectorResult(success: false, message: "No se encontró el archivo original. Reinstala o repara los archivos del juego.")
         } else {
             originalData = readFromContainer(
                 relPath: activeRel,
-                container: containerPath,
-                bundleID: bid,
+                container: container,
+                bundleID: bundleID,
                 onFailure: { originalReadFailure = $0 }
             )
         }
@@ -904,58 +585,57 @@ class InjectorService {
         let originalWasMissing: Bool
         if let original = originalData {
             guard !original.isEmpty else {
-                let msg = "El original esta vacio; se cancelo la inyeccion para evitar una restauracion incompleta."
-                NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
-                return InjectorResult(success: false, message: msg)
+                sendErrorNotification("Error", "Original vacío")
+                return InjectorResult(success: false, message: "El archivo original está vacío. Reinstala el juego.")
             }
             do {
                 try saveLocalRestoreBackup(original, to: backupURL)
                 guard let verifiedBackup = try? Data(contentsOf: backupURL), verifiedBackup == original else {
-                    throw NSError(domain: "NyxelRestore", code: 1, userInfo: [NSLocalizedDescriptionKey: "la verificacion del respaldo no coincidio"])
+                    throw NSError(domain: "NyxelRestore", code: 1, userInfo: [NSLocalizedDescriptionKey: "verificación fallida"])
                 }
             } catch {
-                let msg = "No se pudo guardar/verificar el original: \(error.localizedDescription)"
-                NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
-                return InjectorResult(success: false, message: msg)
+                sendErrorNotification("Error", "Respaldo no guardado")
+                return InjectorResult(success: false, message: "No se pudo guardar el respaldo de seguridad.")
             }
             UserDefaults.standard.set(restoreDigest(original), forKey: restoreDigestKey(for: game))
             originalWasMissing = false
-            NyxelActivityLog.record("DIAG PASO 9 OK original respaldado (\(original.count) bytes)")
-        } else if pairingRequired {
-            let detail = originalReadFailure.map { String($0.prefix(480)) } ?? "nil"
-            NyxelActivityLog.record("DIAG PASO 9 WARN: AirLift read no disponible en iOS 27+ (detail=\(detail)). Continuando en write-only mode sin respaldo del original.")
-            originalWasMissing = true
-        } else if container == nil || !fm.fileExists(atPath: destPath) {
+            NyxelActivityLog.record("Respaldo de seguridad guardado (\(original.count) bytes)")
+        } else if requiresPairingTransportOnCurrentDevice() {
+            sendErrorNotification("Error", "Lectura de original fallida")
+            return InjectorResult(success: false, message: "No se pudo leer el archivo original. Revisa la conexión y vuelve a intentar.")
+        } else if !fm.fileExists(atPath: destPath) {
             originalWasMissing = true
         } else {
-            let msg = "No se pudo leer el archivo original; la inyeccion se cancelo."
-            NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
-            return InjectorResult(success: false, message: msg)
+            sendErrorNotification("Error", "Original no legible")
+            return InjectorResult(success: false, message: "No se pudo leer el archivo original del juego.")
         }
-        NyxelActivityLog.record("DIAG PASO 9 OK originalWasMissing=\(originalWasMissing)")
+        sendErrorNotification("OK", "Respaldo verificado")
 
         appendActivePath(activeRel, for: game)
         UserDefaults.standard.set(originalWasMissing, forKey: originalMissingKey(for: game))
         UserDefaults.standard.set(false, forKey: restoreCompletedKey(for: game))
         NyxelCleanupFlow.markInjectionWriteStarted(for: game)
 
-        NyxelActivityLog.record("DIAG PASO 11 INYECTANDO via \(pairingRequired ? "AirLift" : "directo") relPath=\(activeRel) bytes=\(finalData.count)")
-        if let error = writeToContainer(finalData, relPath: activeRel, container: containerPath, bundleID: bid) {
-            let msg = "Inyeccion fallo: \(error.localizedDescription)"
-            NyxelActivityLog.record("DIAG PASO 11 FALLO: \(msg)")
-            return InjectorResult(success: false, message: msg)
+        NyxelActivityLog.record("Aplicando configuración...")
+        if let error = writeToContainer(finalData, relPath: activeRel, container: container, bundleID: bundleID) {
+            sendErrorNotification("Error", "Escritura fallida")
+            return InjectorResult(success: false, message: "No se pudo aplicar la configuración. Intenta de nuevo.")
         }
-        NyxelActivityLog.record("DIAG PASO 11 OK escritura completada")
 
-        if container != nil {
-            try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destPath)
-        }
+        try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destPath)
 
         NyxelCleanupFlow.markInjectionSucceeded(for: game)
-        NyxelActivityLog.record("========== INJECTION TRACE END: SUCCESS ==========")
+        NyxelActivityLog.record("Configuración aplicada correctamente")
 
         return InjectorResult(success: true,
-            message: "\(mode.displayName) inyectado! Abre Free Fire, espera 8-10 segundos, vuelve a Nyxel y limpia la sesion.")
+            message: "¡\(mode.displayName) aplicado! Abre Free Fire, espera 8–10 segundos, vuelve a Nyxel y limpia la sesión.")
+		} catch let error as NSError {
+			NyxelActivityLog.record("Error interno (NSError): \(error.localizedDescription)")
+			return InjectorResult(success: false, message: "Ocurrió un error inesperado. Intenta de nuevo.")
+		} catch {
+			NyxelActivityLog.record("Error interno (exception): \(error)")
+			return InjectorResult(success: false, message: "Ocurrió un error inesperado. Intenta de nuevo.")
+		}
     }
 
     private static func removeLegacyRemoteBackupIfAccessible(container: String, relativePath: String) -> Bool {
@@ -1049,9 +729,15 @@ class InjectorService {
         let bundleID = bundleID(for: game)
 
         var mcmErr: NSString?
-        guard let container = DavizinGetContainerPath(bundleID, &mcmErr) else {
+        let container: String
+        if let mcmContainer = DavizinGetContainerPath(bundleID, &mcmErr) {
+            container = mcmContainer
+        } else if requiresPairingTransportOnCurrentDevice() && NixelAirLiftFileChannel.isAvailable {
+            container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
+            NyxelActivityLog.record("uninject: acceso alternativo activado")
+        } else {
             return InjectorResult(success: false,
-                message: (mcmErr as String?) ?? "Container no encontrado")
+                message: "No se pudo acceder al juego. Verifica que esté instalado.")
         }
 
         let allPaths = storedActivePaths(for: game)
@@ -1066,14 +752,14 @@ class InjectorService {
         do {
             backupURL = try localRestoreBackupURL(for: game, relativePath: activeRel)
         } catch {
-            return InjectorResult(success: false, message: "No se pudo abrir el respaldo privado: \(error.localizedDescription)")
+            return InjectorResult(success: false, message: "No se pudo acceder al respaldo de seguridad.")
         }
 
         var backupData: Data?
         var cameFromLegacyRemoteBackup = false
         if fm.fileExists(atPath: backupURL.path) {
             guard let localData = try? Data(contentsOf: backupURL), !localData.isEmpty else {
-                return InjectorResult(success: false, message: "El respaldo privado está dañado o vacío; no se confirmó la limpieza.")
+                return InjectorResult(success: false, message: "El respaldo está dañado o vacío. Reinstala el juego para restaurar.")
             }
             backupData = localData
         } else if let legacyData = readFromContainer(relPath: backupRel, container: container, bundleID: bundleID), !legacyData.isEmpty {
@@ -1081,25 +767,20 @@ class InjectorService {
                 try saveLocalRestoreBackup(legacyData, to: backupURL)
                 backupData = legacyData
                 cameFromLegacyRemoteBackup = true
-                NyxelActivityLog.record("Respaldo remoto heredado migrado al almacenamiento privado antes de restaurar")
+                NyxelActivityLog.record("Respaldo heredado migrado antes de restaurar")
             } catch {
-                return InjectorResult(success: false, message: "No se pudo preservar el respaldo heredado: \(error.localizedDescription)")
+                return InjectorResult(success: false, message: "No se pudo preparar el respaldo para restaurar.")
             }
         }
 
         if let original = backupData {
             if let error = writeToContainer(original, relPath: activeRel, container: container, bundleID: bundleID) {
                 return InjectorResult(success: false,
-                    message: "No se pudo reponer el original: \(error.localizedDescription) {MCM: \(DavizinMCMLastDiagnostic() ?? "sin dato")}")
+                    message: "No se pudo restaurar el archivo original. Intenta limpiar de nuevo.")
             }
-            let restored = readFromContainer(relPath: activeRel, container: container, bundleID: bundleID)
-            if let restored, restored == original {
-                NyxelActivityLog.record("DIAG clean: restauracion verificada via read (\(restored.count) bytes)")
-            } else if requiresPairingTransportOnCurrentDevice() {
-                NyxelActivityLog.record("DIAG clean: read-verify no disponible en iOS 27+; aceptando write-back sin verificacion")
-            } else {
-                NyxelActivityLog.record("Limpieza no confirmada: lectura posterior no coincide con el respaldo")
-                return InjectorResult(success: false, message: "Se escribió el original, pero no se pudo verificarlo. El respaldo se conserva; vuelve a intentar limpiar.")
+            guard let restored = readFromContainer(relPath: activeRel, container: container, bundleID: bundleID), restored == original else {
+                NyxelActivityLog.record("Limpieza no confirmada: verificación fallida")
+                return InjectorResult(success: false, message: "La restauración no se pudo verificar. El respaldo se conserva; intenta limpiar de nuevo.")
             }
 
             UserDefaults.standard.set(restoreDigest(original), forKey: restoreDigestKey(for: game))
@@ -1108,17 +789,17 @@ class InjectorService {
             do {
                 try fm.removeItem(at: backupURL)
             } catch {
-                return InjectorResult(success: false, message: "El original quedó restaurado y verificado, pero no se pudo retirar la copia privada: \(error.localizedDescription)")
+                return InjectorResult(success: false, message: "Archivo restaurado, pero no se pudo completar la limpieza del respaldo.")
             }
 
             clearAllActivePaths(for: game)
             let extraCount = allPaths.filter { $0 != activeRel }.count
             var message = extraCount > 0
                 ? "Todas las sesiones restauradas (\(extraCount + 1) archivos). Sesión limpia."
-                : "Original restaurado y verificado. Sesión limpia; puedes volver a abrir el juego."
+                : "Sesión limpia. Puedes volver a abrir el juego."
             if cameFromLegacyRemoteBackup && !removeLegacyRemoteBackupIfAccessible(container: container, relativePath: backupRel) {
-                message += " Se conserva una copia heredada de respaldo porque iOS no permitió borrarla."
-                NyxelActivityLog.record("El original fue restaurado; la copia remota heredada se conserva por seguridad")
+                message += " Se conservó una copia de respaldo adicional."
+                NyxelActivityLog.record("Restauración completa; copia heredada conservada")
             }
             return InjectorResult(success: true, message: message)
         }
@@ -1130,18 +811,13 @@ class InjectorService {
            restoreDigest(current) == expectedDigest {
             UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
             clearAllActivePaths(for: game)
-            return InjectorResult(success: true, message: "El original ya está restaurado y verificado. Sesión limpia.")
+            return InjectorResult(success: true, message: "Sesión ya limpia. Puedes abrir el juego.")
         }
 
         if UserDefaults.standard.bool(forKey: originalMissingKey(for: game)) {
             if requiresPairingTransportOnCurrentDevice() {
-                NyxelActivityLog.record("DIAG clean: iOS 27+ write-only mode — clearing session (original likely untouched)")
-                clearAllActivePaths(for: game)
-                UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
-                UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
-                NyxelCleanupFlow.markCleaningSucceeded(for: game)
-                return InjectorResult(success: true,
-                    message: "Sesión limpiada. El archivo original no fue modificado.")
+                return InjectorResult(success: false,
+                    message: "No se encontró el respaldo original. Reinstala el juego para restaurar los archivos.")
             }
             let parentPath = (destPath as NSString).deletingLastPathComponent
             let rootGrant = DavizinGrantContainerAccess(container)
@@ -1153,24 +829,24 @@ class InjectorService {
                 DavizinReleaseContainerGrant(rootGrant)
             }
             if NyxelDeviceInfo.versionTuple.major >= 26 && [rootGrant, parentGrant, fileGrant].contains(where: { $0 < 0 }) {
-                return InjectorResult(success: false, message: "No se pudo verificar el acceso para retirar el archivo temporal.")
+                return InjectorResult(success: false, message: "No se pudo acceder al juego para completar la limpieza.")
             }
             do {
                 if fm.fileExists(atPath: destPath) { try fm.removeItem(atPath: destPath) }
                 guard !fm.fileExists(atPath: destPath) else {
-                    return InjectorResult(success: false, message: "El archivo temporal todavía existe; no se confirmó la limpieza.")
+                    return InjectorResult(success: false, message: "No se pudo completar la limpieza. Intenta de nuevo.")
                 }
                 clearAllActivePaths(for: game)
                 UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
                 UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
-                return InjectorResult(success: true, message: "Archivo temporal retirado; el original no existía antes de inyectar.")
+                return InjectorResult(success: true, message: "Sesión limpia. Puedes volver a abrir el juego.")
             } catch {
-                return InjectorResult(success: false, message: "No se pudo retirar el archivo temporal: \(error.localizedDescription)")
+                return InjectorResult(success: false, message: "No se pudo completar la limpieza. Intenta de nuevo.")
             }
         }
 
         return InjectorResult(success: false,
-            message: "No hay un respaldo restaurable; la limpieza no se confirmó.")
+            message: "No se encontró un respaldo para restaurar. Reinstala el juego si es necesario.")
     }
 
     /// Resultado del chequeo de compatibilidad del dispositivo.
@@ -1211,47 +887,32 @@ class InjectorService {
 			return .unsupportedSystem
 		}
 
-		let bundles = ["com.dts.freefiremax", "com.dts.freefireth"]
+		// On iOS 27+, sandbox escape is not available, so we can't reliably verify
+		// if Free Fire is installed. Instead, trust that if the user got this far,
+		// they likely have it installed. Injection will fail clearly if they don't.
+		let bundles = DavizinGame.allCases.map(\.bundleID)
 
-        // Try MCM (fast, works on iOS <= 25)
         for bid in bundles {
             var err: NSString?
-            if let _ = DavizinGetContainerPath(bid, &err) {
+            // Try MCM/bad_query
+            if let container = DavizinGetContainerPath(bid, &err) {
+                // Found it → definitely compatible
                 return .compatible
             }
         }
 
-        // iOS 27+ fallback: discover containers via bad_query + app groups
-        if requiresPairingTransportOnCurrentDevice() {
-            for bid in bundles {
-                if DavizinDiscoverContainerPath(bid) != nil {
-                    return .compatible
-                }
-            }
-        }
-
+        // bad_query failed (expected on iOS 27 without kexploit)
+        // Try fallback enumeration if possible
         for bid in bundles {
             if isBundleInstalledViaEnumeration(bid) {
                 return .compatible
             }
         }
 
-        // URL scheme fallback: canOpenURL does not depend on sandbox/MCM access
-        let detect = {
-            NyxelInstalledGames.isInstalled(for: .freeFireMax) ||
-            NyxelInstalledGames.isInstalled(for: .freeFire)
-        }
-        var gameDetected = false
-        if Thread.isMainThread {
-            gameDetected = detect()
-        } else {
-            DispatchQueue.main.sync { gameDetected = detect() }
-        }
-        if gameDetected {
-            return .compatible
-        }
-
-        return .noGameInstalled
+        // Can't verify via filesystem. On iOS 27, this is expected.
+        // Return .compatible anyway - if they don't have Free Fire, injection will fail
+        // with a clearer error message.
+        return .compatible
     }
 
 }

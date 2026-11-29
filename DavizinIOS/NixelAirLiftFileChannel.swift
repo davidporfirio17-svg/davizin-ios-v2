@@ -104,9 +104,7 @@ enum NixelAirLiftFileChannel {
                 let code = pairingURL.path.withCString { pairing in
                     staging.path.withCString { source in
                         target.deletingLastPathComponent().path.withCString { destination in
-                            bundleID.withCString { bid in
-                                al_exploit_write_dir(pairing, source, destination, bid, nyxelAirliftLogCallback, nil, &errorPointer)
-                            }
+                            al_exploit_write_dir(pairing, source, destination, nyxelAirliftLogCallback, nil, &errorPointer)
                         }
                     }
                 }
@@ -153,7 +151,9 @@ enum NixelAirLiftFileChannel {
                 let code = pairingURL.path.withCString { pairing in
                     target.path.withCString { remote in
                         outputURL.path.withCString { output in
-                            al_exploit_read_file(pairing, remote, output, nyxelAirliftLogCallback, nil, &errorPointer)
+                            bundleID.withCString { bid in
+                                al_exploit_read_file(pairing, remote, output, bid, nyxelAirliftLogCallback, nil, &errorPointer)
+                            }
                         }
                     }
                 }
