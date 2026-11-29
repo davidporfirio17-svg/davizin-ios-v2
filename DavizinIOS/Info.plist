@@ -84,11 +84,38 @@
 			</array>
 		</dict>
 	</array>
-	<key>NSUserActivityTypes</key>
+	<key>UIApplicationShortcutItems</key>
 	<array>
-		<string>nyxelext.shortcut.inject</string>
-		<string>nyxelext.shortcut.clean</string>
-		<string>nyxelext.shortcut.auto</string>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>nyxelext.quick.inject</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Inyectar</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Activa la configuración</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypePlay</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>nyxelext.quick.clean</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Limpiar</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Desactiva y limpia</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeUpdate</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>nyxelext.quick.auto</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Automático</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Inyecta, abre y limpia</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeShuffle</string>
+		</dict>
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>

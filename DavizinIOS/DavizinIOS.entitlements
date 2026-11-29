@@ -22,10 +22,6 @@
     <true/>
     <key>com.apple.developer.kernel.increased-debugging-memory-limit</key>
     <true/>
-    <key>com.apple.developer.siri</key>
-    <true/>
-    <key>application-identifier</key>
-    <string>com.apple.mobile.MobileHouseArrest</string>
     <key>get-task-allow</key>
     <true/>
     <key>com.apple.security.application-groups</key>
