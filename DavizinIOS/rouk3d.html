@@ -267,6 +267,9 @@
 
 </div>
 
+<script type="application/json" id="uidPortraitCatalog">
+{}
+</script>
 <script type="application/json" id="uidLayerCatalog">
 {}
 </script>
@@ -294,6 +297,7 @@
 
   // Las capas del catálogo pueden reutilizarse para cualquier UID con el mismo cuerpo.
   // Cada cuerpo y prenda comparten pose, encuadre y tamaño de lienzo.
+  const addedPortraits = JSON.parse(document.getElementById('uidPortraitCatalog').textContent);
   const layerCatalog = JSON.parse(document.getElementById('uidLayerCatalog').textContent);
 
   async function composeOutfit(body, pieces) {
@@ -399,7 +403,10 @@
     const itemIds = [...new Set(clothes)].sort();
     const allIds = [...new Set([avatarId, ...clothes].filter(Boolean))];
     const hasEquipment = Array.isArray(equipped?.clothes);
-    const savedPortrait = hasEquipment ? catalog.get(avatarId + ':' + itemIds.join(',')) : null;
+    const outfitKey = avatarId + ':' + itemIds.join(',');
+    const savedPortrait = hasEquipment
+      ? (addedPortraits[outfitKey] || catalog.get(outfitKey))
+      : null;
     const body = Object.hasOwn(layerCatalog, avatarId) ? layerCatalog[avatarId] : null;
     const missing = body ? itemIds.filter(id => !Object.hasOwn(body.items, id)) : [];
     const canCompose = hasEquipment && body && missing.length === 0;
