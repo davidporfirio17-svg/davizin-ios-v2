@@ -336,6 +336,9 @@ final class OperationView: UIView {
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.addArrangedSubview(titleLabel)
         stackView.addArrangedSubview(subtitleLabel)
+        stackView.addArrangedSubview(shortcutsButton)
+        stackView.setCustomSpacing(4, after: subtitleLabel)
+        stackView.setCustomSpacing(12, after: shortcutsButton)
         stackView.addArrangedSubview(checklistLabel)
         stackView.addArrangedSubview(noticeCard)
         stackView.addArrangedSubview(runButton)
@@ -344,8 +347,6 @@ final class OperationView: UIView {
         stackView.addArrangedSubview(cleanButton)
         stackView.addArrangedSubview(openGameButton)
         stackView.addArrangedSubview(statusRow)
-        stackView.addArrangedSubview(shortcutsButton)
-        stackView.setCustomSpacing(18, after: statusRow)
 
         cardView.translatesAutoresizingMaskIntoConstraints = false
         cardView.useTransparentAppearance()
