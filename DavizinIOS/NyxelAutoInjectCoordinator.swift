@@ -144,7 +144,7 @@ final class NyxelAutoInjectCoordinator {
             NyxelActivityLog.record("Auto: limpieza automática en background completada")
 
             if result.success {
-                sendStatusNotification(activated: false, subtitle: "Sesión limpiada")
+                sendStatusNotification(activated: false, subtitle: "Sesión limpiada", delay: 0.5)
             }
 
             UIApplication.shared.endBackgroundTask(bgTask)
@@ -282,20 +282,25 @@ final class NyxelAutoInjectCoordinator {
 
     // MARK: - Notificación local (banner glass sobre Free Fire)
 
-    static func sendStatusNotification(activated: Bool, subtitle: String? = nil) {
+    static func sendStatusNotification(activated: Bool, subtitle: String? = nil, delay: TimeInterval = 1.5) {
         let content = UNMutableNotificationContent()
         content.title = activated ? "Opción activada ✓" : "Opción desactivada ✓"
         if let subtitle { content.body = subtitle }
         content.sound = .default
-        content.interruptionLevel = .timeSensitive
 
         if !activated,
            Bundle.main.url(forResource: "opcion_desactivada", withExtension: "m4a") != nil {
             content.sound = UNNotificationSound(named: UNNotificationSoundName("opcion_desactivada.m4a"))
         }
 
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1.5, repeats: false)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(delay, 0.1), repeats: false)
         let request = UNNotificationRequest(identifier: "nyxel.status.\(UUID().uuidString)", content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(request)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                NyxelActivityLog.record("Notificación falló: \(error.localizedDescription)")
+            } else {
+                NyxelActivityLog.record("Notificación programada: \(content.title) en \(delay)s")
+            }
+        }
     }
 }
