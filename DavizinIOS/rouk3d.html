@@ -178,8 +178,7 @@
   #portraitBack{flex:none;border:1px solid rgba(160,198,244,.3);border-radius:8px;padding:6px 9px;background:#19263d;color:#d4eaff;font:inherit;font-size:.75rem}
   #uidPortrait{display:none;position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain;pointer-events:none;z-index:4}
   .show-uid-result #uidPortrait[src]{display:block}
-  .show-uid-result.has-portrait :is(#c3d,#lines,.zchip,#vload,.topbar,.mnav,.zone,.fbar,.vignette){visibility:hidden}
-  .show-uid-result :is(.topbar,.mnav,.zone,.fbar){visibility:hidden}
+  .show-uid-result :is(#c3d,#lines,.zchip,#vload,.topbar,.mnav,.zone,.fbar,.vignette){visibility:hidden}
   .uid-details{margin:10px 0 16px;padding:12px 14px;border-radius:14px;background:rgba(10,18,32,.78);border:1px solid rgba(160,198,244,.2)}
   .uid-details summary{cursor:pointer;color:#d4eaff;font-size:.83rem;font-weight:700}
   .uid-details[open] summary{margin-bottom:12px}
@@ -319,14 +318,13 @@
   function resetPortrait() {
     requestID++;
     clearTimeout(timeout);
-    viewer.classList.remove('show-uid-result', 'has-portrait');
+    viewer.classList.remove('show-uid-result');
     portrait.removeAttribute('src');
     equipment.replaceChildren();
     details.hidden = true;
     details.open = false;
     back.hidden = true;
     status.textContent = '';
-    if (typeof window.NYXEL_resetModelTextures === 'function') window.NYXEL_resetModelTextures();
   }
 
   back.addEventListener('click', resetPortrait);
@@ -399,10 +397,11 @@
     const clothes = Array.isArray(equipped?.clothes) ? equipped.clothes.map(String) : [];
     const itemIds = [...new Set(clothes)].sort();
     const allIds = [...new Set([avatarId, ...clothes].filter(Boolean))];
-    const savedPortrait = catalog.get(avatarId + ':' + itemIds.join(','));
+    const hasEquipment = Array.isArray(equipped?.clothes);
+    const savedPortrait = hasEquipment ? catalog.get(avatarId + ':' + itemIds.join(',')) : null;
     const body = Object.hasOwn(layerCatalog, avatarId) ? layerCatalog[avatarId] : null;
     const missing = body ? itemIds.filter(id => !Object.hasOwn(body.items, id)) : [];
-    const canCompose = Array.isArray(equipped?.clothes) && body && missing.length === 0;
+    const canCompose = hasEquipment && body && missing.length === 0;
 
     const profileDiv = document.createElement('div');
     profileDiv.className = 'uid-profile';
@@ -452,7 +451,6 @@
         if (lookup !== requestID) return;
         portrait.alt = 'Atuendo de ' + nickname;
         portrait.src = source;
-        viewer.classList.add('has-portrait');
         status.textContent = nickname;
         details.open = true;
         return;
@@ -461,13 +459,7 @@
         if (lookup !== requestID) return;
       }
     }
-    var texStatus = document.createElement('p');
-    texStatus.style.cssText = 'color:#6b89b2;font-size:.62rem;text-align:center;margin:6px 0 0;min-height:1em';
-    equipment.append(texStatus);
-    window._texStatusEl = texStatus;
-    if (typeof window.NYXEL_loadOutfit === 'function' && window.OUTFIT_MAP) {
-      window.NYXEL_loadOutfit(clothes);
-    }
+    status.textContent = nickname + (hasEquipment ? ' · Retrato no disponible' : ' · Equipamiento no disponible');
     details.open = true;
   };
 
@@ -753,7 +745,7 @@
         var halo=markers[activeZone].children[1];
         if(halo)halo.scale.setScalar(1+Math.sin(t)*0.18);
       }
-      if(viewer.classList.contains("has-portrait"))return;
+      if(viewer.classList.contains("show-uid-result"))return;
       renderer.render(scene,camera);
       updateLines();
     })();
