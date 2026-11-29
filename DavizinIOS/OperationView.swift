@@ -26,7 +26,10 @@ final class OperationView: UIView {
     private let cleanButton = DavizinButton(title: "LIMPIAR SESIÓN", style: .destructive)
     private var lastWasClean = false
     private let openGameButton = DavizinButton(title: "ABRIR JUEGO")
+    private let injectMoreButton = DavizinButton(title: "INYECTAR OTRO MODO", style: .secondary)
     var onOpenGame: (() -> Void)?
+    var onInjectMore: (() -> Void)?
+    var suppressCleanupOverride = false
 
     private let statusDot = UIView()
     private let statusLabel = UILabel()
@@ -90,13 +93,13 @@ final class OperationView: UIView {
     }
 
     func setCleanupRecoveryMode() {
-        titleLabel.text = "RECUPERACIÓN DE SESIÓN"
-        subtitleLabel.text = "Completa la limpieza pendiente antes de volver a inyectar."
+        titleLabel.text = "SESIÓN ACTIVA"
+        subtitleLabel.text = "Puedes limpiar la sesión o inyectar otro modo."
         noticeCard.isHidden = true
         runButton.isHidden = true
         injectButton.isHidden = true
         successCard.isHidden = true
-        checklistLabel.text = "ACCIÓN OBLIGATORIA\nLa restauración debe confirmarse antes de continuar."
+        checklistLabel.text = "OPCIONES\n✓ Limpia todo de una vez.\n✓ O inyecta otro modo antes de limpiar."
     }
 
     override init(frame: CGRect) {
@@ -111,6 +114,7 @@ final class OperationView: UIView {
 
     func setState(_ state: DavizinOperationState) {
         operationState = state
+        if state.isBusy { suppressCleanupOverride = false }
         successCard.isHidden = true
         statusLabel.textColor = AppTheme.secondaryText
         runButton.setLoading(false)
@@ -182,7 +186,7 @@ final class OperationView: UIView {
         injectButton.isEnabled = enabled
         cleanButton.isEnabled = enabled
         openGameButton.isEnabled = enabled
-        if enabled, NyxelCleanupFlow.hasPendingWork {
+        if enabled, NyxelCleanupFlow.hasPendingWork, !suppressCleanupOverride {
             applyCleanupStage(NyxelCleanupFlow.stage)
         }
     }
@@ -293,9 +297,14 @@ final class OperationView: UIView {
         openGameButton.accessibilityIdentifier = "operation.opengame"
         openGameButton.accessibilityLabel = "Abrir juego"
 
+        injectMoreButton.accessibilityIdentifier = "operation.injectMore"
+        injectMoreButton.accessibilityLabel = "Inyectar otro modo"
+        injectMoreButton.isHidden = true
+
         runButton.addTarget(self, action: #selector(runTapped), for: .touchUpInside)
         cleanButton.addTarget(self, action: #selector(cleanTapped), for: .touchUpInside)
         openGameButton.addTarget(self, action: #selector(openGameTapped), for: .touchUpInside)
+        injectMoreButton.addTarget(self, action: #selector(injectMoreTapped), for: .touchUpInside)
 
 		// Eventos directos de UIButton son más confiables que un
 		// UILongPressGestureRecognizer con duración cero: no se pierde el toque
@@ -335,6 +344,7 @@ final class OperationView: UIView {
         stackView.addArrangedSubview(injectButton)
         stackView.addArrangedSubview(successCard)
         stackView.addArrangedSubview(cleanButton)
+        stackView.addArrangedSubview(injectMoreButton)
         stackView.addArrangedSubview(openGameButton)
         stackView.addArrangedSubview(statusRow)
 
@@ -353,6 +363,7 @@ final class OperationView: UIView {
             runButton.heightAnchor.constraint(equalToConstant: AppTheme.controlHeight),
             injectButton.heightAnchor.constraint(equalToConstant: AppTheme.controlHeight),
             cleanButton.heightAnchor.constraint(equalToConstant: AppTheme.controlHeight),
+            injectMoreButton.heightAnchor.constraint(equalToConstant: AppTheme.controlHeight),
             openGameButton.heightAnchor.constraint(equalToConstant: AppTheme.controlHeight)
         ])
 
@@ -363,10 +374,12 @@ final class OperationView: UIView {
 
     func showPreInjectButtons(animated: Bool) {
         injectButton.setTitle("MANTÉN PARA INYECTAR", for: .normal)
+        injectMoreButton.isHidden = true
         setButtonsVisible(run: true, inject: true, clean: false, openGame: false, animated: animated)
     }
 
     private func showPostInjectButtons(animated: Bool) {
+        injectMoreButton.isHidden = true
         setButtonsVisible(run: false, inject: false, clean: true, openGame: true, animated: animated)
     }
 
@@ -405,13 +418,16 @@ final class OperationView: UIView {
             cleanButton.isEnabled = false
             openGameButton.isEnabled = false
         case .needsCleaning:
-            setStatusIndicator(color: AppTheme.failure, pulse: true)
-            statusLabel.text = "Limpia sesión sí o sí antes de continuar."
-            statusLabel.textColor = AppTheme.failure
-            checklistLabel.text = "ACCIÓN OBLIGATORIA\nNo vuelvas a inyectar hasta que la restauración termine correctamente."
+            setStatusIndicator(color: AppTheme.warm, pulse: true)
+            statusLabel.text = "Inyección activa. Limpia o inyecta otro modo."
+            statusLabel.textColor = AppTheme.warm
+            checklistLabel.text = "OPCIONES\n✓ Puedes inyectar otro modo antes de limpiar.\n✓ O limpia todo de una vez."
             setButtonsVisible(run: false, inject: false, clean: true, openGame: false, animated: false)
-            cleanButton.setTitle("LIMPIAR SESIÓN SÍ O SÍ", for: .normal)
+            cleanButton.setTitle("LIMPIAR TODO SÍ O SÍ", for: .normal)
             cleanButton.isEnabled = !operationState.isBusy
+            injectMoreButton.isHidden = false
+            injectMoreButton.alpha = 1
+            injectMoreButton.isEnabled = !operationState.isBusy
             openGameButton.isEnabled = false
         case .readyToReopen:
             cleanButton.setTitle("LIMPIAR SESIÓN", for: .normal)
@@ -571,6 +587,11 @@ final class OperationView: UIView {
     @objc private func openGameTapped() {
         SoundService.shared.playClick()
         onOpenGame?()
+    }
+
+    @objc private func injectMoreTapped() {
+        SoundService.shared.playClick()
+        onInjectMore?()
     }
 
 }

@@ -107,9 +107,9 @@ final class ViewController: UIViewController {
         currentStage = .operation
         animatedBackgroundView.isHidden = false
         animatedBackgroundView.startAnimating()
-        setBottomNavigation(visible: false, selected: .modes)
-        headerView.title = "Recuperación obligatoria"
-        headerView.showsBackButton = false
+        setBottomNavigation(visible: true, selected: .modes)
+        headerView.title = "Sesión activa"
+        headerView.showsBackButton = true
         headerView.showsAvatarButton = false
 
         let screen = OperationView()
@@ -118,6 +118,10 @@ final class ViewController: UIViewController {
         screen.selectedMode = mode ?? selectedMode
         screen.setCleanupRecoveryMode()
         screen.onOpenGame = { [weak self] in self?.openGame(game) }
+        screen.onInjectMore = { [weak self] in
+            guard let self else { return }
+            self.showModeSelection(animated: true)
+        }
         operationView = screen
         display(screen, animated: true)
         screen.applyCleanupStage(NyxelCleanupFlow.stage)
@@ -607,11 +611,15 @@ final class ViewController: UIViewController {
         screen.onOpenGame = { [weak self] in
             self?.openGame(gameToOpen)
         }
+        screen.onInjectMore = { [weak self] in
+            guard let self else { return }
+            self.showModeSelection(animated: true)
+        }
+        if NyxelCleanupFlow.hasPendingWork {
+            screen.suppressCleanupOverride = true
+        }
         operationView = screen
         display(screen, animated: animated)
-        if NyxelCleanupFlow.hasPendingWork {
-            screen.applyCleanupStage(NyxelCleanupFlow.stage)
-        }
     }
 
     /// Perfil: accesible desde el avatar del header en cualquier pantalla (excepto login).

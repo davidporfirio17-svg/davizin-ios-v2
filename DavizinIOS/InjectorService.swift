@@ -72,6 +72,32 @@ private func activePathKey(for game: DavizinGame) -> String {
     return game == .freeFireMax ? "dz_active_path_max" : "dz_active_path_normal"
 }
 
+private func activePathsKey(for game: DavizinGame) -> String {
+    game == .freeFireMax ? "dz_active_paths_max" : "dz_active_paths_normal"
+}
+
+private func storedActivePaths(for game: DavizinGame) -> [String] {
+    if let arr = UserDefaults.standard.stringArray(forKey: activePathsKey(for: game)), !arr.isEmpty {
+        return arr.filter { isSafeRelativePath($0) }
+    }
+    if let single = UserDefaults.standard.string(forKey: activePathKey(for: game)), isSafeRelativePath(single) {
+        return [single]
+    }
+    return []
+}
+
+private func appendActivePath(_ path: String, for game: DavizinGame) {
+    var paths = storedActivePaths(for: game)
+    if !paths.contains(path) { paths.append(path) }
+    UserDefaults.standard.set(paths, forKey: activePathsKey(for: game))
+    UserDefaults.standard.set(path, forKey: activePathKey(for: game))
+}
+
+private func clearAllActivePaths(for game: DavizinGame) {
+    UserDefaults.standard.removeObject(forKey: activePathsKey(for: game))
+    UserDefaults.standard.removeObject(forKey: activePathKey(for: game))
+}
+
 private func originalMissingKey(for game: DavizinGame) -> String {
     return game == .freeFireMax ? "dz_original_missing_max" : "dz_original_missing_normal"
 }
@@ -886,7 +912,7 @@ class InjectorService {
         }
         NyxelActivityLog.record("DIAG PASO 9 OK originalWasMissing=\(originalWasMissing)")
 
-        UserDefaults.standard.set(activeRel, forKey: activePathKey(for: game))
+        appendActivePath(activeRel, for: game)
         UserDefaults.standard.set(originalWasMissing, forKey: originalMissingKey(for: game))
         UserDefaults.standard.set(false, forKey: restoreCompletedKey(for: game))
         NyxelCleanupFlow.markInjectionWriteStarted(for: game)
@@ -935,6 +961,26 @@ class InjectorService {
         }
     }
 
+    private static func restoreExtraPath(game: DavizinGame, activeRel: String, container: String, bundleID: String) {
+        let fm = FileManager.default
+        guard let backupURL = try? localRestoreBackupURL(for: game, relativePath: activeRel) else {
+            NyxelActivityLog.record("Multi-clean: no backup URL para \(activeRel)")
+            return
+        }
+        guard fm.fileExists(atPath: backupURL.path),
+              let backupData = try? Data(contentsOf: backupURL),
+              !backupData.isEmpty else {
+            NyxelActivityLog.record("Multi-clean: sin backup para \(activeRel), saltando")
+            return
+        }
+        if let error = writeToContainer(backupData, relPath: activeRel, container: container, bundleID: bundleID) {
+            NyxelActivityLog.record("Multi-clean: fallo restaurar \(activeRel): \(error.localizedDescription)")
+            return
+        }
+        try? fm.removeItem(at: backupURL)
+        NyxelActivityLog.record("Multi-clean: restaurado \(activeRel)")
+    }
+
     static func uninject(game: DavizinGame) -> InjectorResult {
         let fm = FileManager.default
         let bundleID = bundleID(for: game)
@@ -945,7 +991,12 @@ class InjectorService {
                 message: (mcmErr as String?) ?? "Container no encontrado")
         }
 
+        let allPaths = storedActivePaths(for: game)
         let activeRel = UserDefaults.standard.string(forKey: activePathKey(for: game)).flatMap { isSafeRelativePath($0) ? $0 : nil } ?? legacyDestPathRel(for: game)
+
+        for extraPath in allPaths where extraPath != activeRel {
+            restoreExtraPath(game: game, activeRel: extraPath, container: container, bundleID: bundleID)
+        }
         let destPath   = container + "/" + activeRel
         let backupRel = disguisedBackupPath(for: activeRel)
         let backupURL: URL
@@ -997,7 +1048,11 @@ class InjectorService {
                 return InjectorResult(success: false, message: "El original quedó restaurado y verificado, pero no se pudo retirar la copia privada: \(error.localizedDescription)")
             }
 
-            var message = "Original restaurado y verificado. Sesión limpia; puedes volver a abrir el juego."
+            clearAllActivePaths(for: game)
+            let extraCount = allPaths.filter { $0 != activeRel }.count
+            var message = extraCount > 0
+                ? "Todas las sesiones restauradas (\(extraCount + 1) archivos). Sesión limpia."
+                : "Original restaurado y verificado. Sesión limpia; puedes volver a abrir el juego."
             if cameFromLegacyRemoteBackup && !removeLegacyRemoteBackupIfAccessible(container: container, relativePath: backupRel) {
                 message += " Se conserva una copia heredada de respaldo porque iOS no permitió borrarla."
                 NyxelActivityLog.record("El original fue restaurado; la copia remota heredada se conserva por seguridad")
@@ -1011,13 +1066,14 @@ class InjectorService {
            let current = readFromContainer(relPath: activeRel, container: container, bundleID: bundleID),
            restoreDigest(current) == expectedDigest {
             UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
+            clearAllActivePaths(for: game)
             return InjectorResult(success: true, message: "El original ya está restaurado y verificado. Sesión limpia.")
         }
 
         if UserDefaults.standard.bool(forKey: originalMissingKey(for: game)) {
             if requiresPairingTransportOnCurrentDevice() {
                 NyxelActivityLog.record("DIAG clean: iOS 27+ write-only mode — clearing session (original likely untouched)")
-                UserDefaults.standard.removeObject(forKey: activePathKey(for: game))
+                clearAllActivePaths(for: game)
                 UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
                 UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
                 NyxelCleanupFlow.markCleaningSucceeded(for: game)
@@ -1041,6 +1097,7 @@ class InjectorService {
                 guard !fm.fileExists(atPath: destPath) else {
                     return InjectorResult(success: false, message: "El archivo temporal todavía existe; no se confirmó la limpieza.")
                 }
+                clearAllActivePaths(for: game)
                 UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
                 UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
                 return InjectorResult(success: true, message: "Archivo temporal retirado; el original no existía antes de inyectar.")

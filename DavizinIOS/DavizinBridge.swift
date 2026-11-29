@@ -415,8 +415,8 @@ final class DavizinBridge {
             return
         }
         if operation == .inject && NyxelCleanupFlow.hasPendingWork {
-            vc?.setOperationState(.failed("Limpia sesión sí o sí antes de volver a inyectar."))
-            return
+            NyxelCleanupFlow.markReturnedToNyxel()
+            NyxelActivityLog.record("Multi-inject: inyección adicional con limpieza pendiente")
         }
         if operation == .clean {
             guard NyxelCleanupFlow.stage == .needsCleaning else {
