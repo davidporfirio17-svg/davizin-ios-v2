@@ -30,6 +30,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = splash
         self.window = window
         window.makeKeyAndVisible()
+
+        NotificationCenter.default.addObserver(self, selector: #selector(handleIntentTriggered), name: .nyxelIntentTriggered, object: nil)
+    }
+
+    @objc private func handleIntentTriggered() {
+        guard let bridge, let vc = window?.rootViewController as? ViewController,
+              !bridge.currentKey.isEmpty else { return }
+        vc.showOperationScreen()
+        NyxelAutoInjectCoordinator.shared.executeAfterLogin(bridge: bridge, viewController: vc)
     }
 
     /// 2. Flujo principal real: login -> entorno -> mapa de mision -> operacion.
