@@ -745,7 +745,7 @@ final class ViewController: UIViewController {
 		let vc = NyxelShortcutsSetupController()
 		vc.modalPresentationStyle = .pageSheet
 		if let sheet = vc.sheetPresentationController {
-			sheet.detents = [.medium()]
+			sheet.detents = [.large()]
 			sheet.prefersGrabberVisible = true
 		}
 		present(vc, animated: true)

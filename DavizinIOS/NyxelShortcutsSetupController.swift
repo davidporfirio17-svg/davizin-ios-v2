@@ -2,105 +2,98 @@ import UIKit
 
 final class NyxelShortcutsSetupController: UIViewController {
 
-    struct ShortcutItem {
-        let title: String
-        let subtitle: String
-        let urlScheme: String
-        let icon: String
-    }
-
-    private let shortcuts: [ShortcutItem] = [
-        ShortcutItem(title: "Inyectar", subtitle: "Activa la configuración seleccionada", urlScheme: "nyxelext://inject", icon: "bolt.fill"),
-        ShortcutItem(title: "Limpiar sesión", subtitle: "Desactiva y limpia la sesión actual", urlScheme: "nyxelext://clean", icon: "arrow.uturn.backward"),
-        ShortcutItem(title: "Automático", subtitle: "Inyecta, abre el juego y limpia solo", urlScheme: "nyxelext://auto", icon: "play.fill"),
-    ]
-
     private let accentColor = UIColor(red: 0.18, green: 0.71, blue: 1.0, alpha: 1.0)
+    private let greenColor  = UIColor(red: 0.20, green: 0.84, blue: 0.47, alpha: 1.0)
+    private let redColor    = UIColor(red: 0.95, green: 0.30, blue: 0.30, alpha: 1.0)
+
+    private var statusDot: UIView!
+    private var statusLabel: UILabel!
+    private var injectButton: UIButton!
+    private var cleanButton: UIButton!
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0.03, green: 0.04, blue: 0.08, alpha: 1.0)
+        view.backgroundColor = .clear
 
-        let scroll = UIScrollView()
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(scroll)
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        blur.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(blur)
+        NSLayoutConstraint.activate([
+            blur.topAnchor.constraint(equalTo: view.topAnchor),
+            blur.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            blur.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            blur.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
 
         let closeButton = UIButton(type: .system)
         closeButton.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
         closeButton.tintColor = UIColor.white.withAlphaComponent(0.4)
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         closeButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(closeButton)
 
-        let header = UILabel()
-        header.text = "ATAJOS RÁPIDOS"
-        header.font = .systemFont(ofSize: 11, weight: .heavy)
-        header.textColor = accentColor
+        // — Header —
+        let header = makeLabel("ATAJOS RÁPIDOS", size: 11, weight: .heavy, color: accentColor, spacing: 0.3)
         header.textAlignment = .center
-        setLetterSpacing(header, 0.3)
 
-        let title = UILabel()
-        title.text = "Configura tus atajos"
-        title.font = .systemFont(ofSize: 22, weight: .bold)
-        title.textColor = .white
+        let title = makeLabel("Panel de control", size: 22, weight: .bold, color: .white)
         title.textAlignment = .center
 
-        let quickTip = makeTipCard(
-            icon: "hand.tap.fill",
-            text: "Mantén presionado el ícono de Nyxel External en tu pantalla de inicio para ver acciones rápidas."
-        )
+        // — Status indicator —
+        let statusRow = makeStatusRow()
 
-        let divider = UIView()
-        divider.backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        divider.translatesAutoresizingMaskIntoConstraints = false
-        divider.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        // — Glass action cards —
+        let glassCard = makeGlassCard()
 
-        let manualHeader = UILabel()
-        manualHeader.text = "AGREGAR A PANTALLA DE INICIO"
-        manualHeader.font = .systemFont(ofSize: 11, weight: .heavy)
-        manualHeader.textColor = accentColor
+        // — Quick Actions tip —
+        let tipCard = makeTipCard()
+
+        // — Manual shortcuts section —
+        let manualHeader = makeLabel("CREAR ATAJO EN PANTALLA", size: 10, weight: .heavy, color: UIColor.white.withAlphaComponent(0.35), spacing: 0.3)
         manualHeader.textAlignment = .center
-        setLetterSpacing(manualHeader, 0.3)
 
-        let manualDesc = UILabel()
-        manualDesc.text = "Copia el enlace, crea un atajo en la app Atajos con la acción \"Abrir URL\" y pega el enlace. Luego agrégalo a tu pantalla de inicio."
-        manualDesc.font = .systemFont(ofSize: 13, weight: .regular)
-        manualDesc.textColor = UIColor.white.withAlphaComponent(0.5)
-        manualDesc.textAlignment = .center
-        manualDesc.numberOfLines = 0
-
-        let cardsStack = UIStackView()
-        cardsStack.axis = .vertical
-        cardsStack.spacing = 10
-        for (index, shortcut) in shortcuts.enumerated() {
-            cardsStack.addArrangedSubview(makeShortcutCard(shortcut, tag: index))
+        let urlCards = UIStackView()
+        urlCards.axis = .vertical
+        urlCards.spacing = 8
+        let urls: [(String, String, String)] = [
+            ("Inyectar", "nyxelext://inject", "bolt.fill"),
+            ("Limpiar", "nyxelext://clean", "arrow.uturn.backward"),
+            ("Automático", "nyxelext://auto", "play.fill"),
+        ]
+        for (i, item) in urls.enumerated() {
+            urlCards.addArrangedSubview(makeURLCard(title: item.0, url: item.1, icon: item.2, tag: i))
         }
 
-        let openShortcutsBtn = UIButton(type: .system)
-        openShortcutsBtn.setTitle("  ABRIR APP ATAJOS", for: .normal)
-        openShortcutsBtn.setImage(UIImage(systemName: "square.on.square"), for: .normal)
-        openShortcutsBtn.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
-        openShortcutsBtn.tintColor = .white
-        openShortcutsBtn.backgroundColor = UIColor.white.withAlphaComponent(0.1)
-        openShortcutsBtn.layer.cornerRadius = 12
-        openShortcutsBtn.layer.cornerCurve = .continuous
-        openShortcutsBtn.contentEdgeInsets = UIEdgeInsets(top: 14, left: 20, bottom: 14, right: 20)
-        openShortcutsBtn.addTarget(self, action: #selector(openShortcutsApp), for: .touchUpInside)
+        let openBtn = UIButton(type: .system)
+        openBtn.setTitle("  ABRIR APP ATAJOS", for: .normal)
+        openBtn.setImage(UIImage(systemName: "square.on.square"), for: .normal)
+        openBtn.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        openBtn.tintColor = UIColor.white.withAlphaComponent(0.6)
+        openBtn.backgroundColor = UIColor.white.withAlphaComponent(0.06)
+        openBtn.layer.cornerRadius = 10
+        openBtn.contentEdgeInsets = UIEdgeInsets(top: 12, left: 20, bottom: 12, right: 20)
+        openBtn.addTarget(self, action: #selector(openShortcutsApp), for: .touchUpInside)
+
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
 
         let container = UIStackView(arrangedSubviews: [
-            header, title, quickTip, divider, manualHeader, manualDesc, cardsStack, openShortcutsBtn
+            header, title, statusRow, glassCard, tipCard,
+            manualHeader, urlCards, openBtn
         ])
         container.axis = .vertical
         container.spacing = 16
         container.setCustomSpacing(6, after: header)
-        container.setCustomSpacing(20, after: title)
-        container.setCustomSpacing(20, after: quickTip)
-        container.setCustomSpacing(16, after: divider)
-        container.setCustomSpacing(8, after: manualHeader)
-        container.setCustomSpacing(16, after: manualDesc)
-        container.setCustomSpacing(20, after: cardsStack)
+        container.setCustomSpacing(14, after: title)
+        container.setCustomSpacing(20, after: statusRow)
+        container.setCustomSpacing(16, after: glassCard)
+        container.setCustomSpacing(24, after: tipCard)
+        container.setCustomSpacing(10, after: manualHeader)
+        container.setCustomSpacing(14, after: urlCards)
         container.translatesAutoresizingMaskIntoConstraints = false
+
         scroll.addSubview(container)
+        view.addSubview(scroll)
+        view.addSubview(closeButton)
 
         NSLayoutConstraint.activate([
             closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
@@ -116,25 +109,224 @@ final class NyxelShortcutsSetupController: UIViewController {
             container.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
             container.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -32),
         ])
+
+        updateStatusUI()
     }
 
-    private func makeTipCard(icon: String, text: String) -> UIView {
+    // MARK: - Status Row
+
+    private func makeStatusRow() -> UIView {
         let card = UIView()
-        card.backgroundColor = accentColor.withAlphaComponent(0.08)
+        card.backgroundColor = UIColor.white.withAlphaComponent(0.05)
         card.layer.cornerRadius = 12
         card.layer.cornerCurve = .continuous
         card.layer.borderWidth = 0.5
-        card.layer.borderColor = accentColor.withAlphaComponent(0.2).cgColor
+        card.layer.borderColor = UIColor.white.withAlphaComponent(0.1).cgColor
 
-        let iconView = UIImageView(image: UIImage(systemName: icon))
+        statusDot = UIView()
+        statusDot.layer.cornerRadius = 5
+        statusDot.translatesAutoresizingMaskIntoConstraints = false
+
+        statusLabel = UILabel()
+        statusLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        card.addSubview(statusDot)
+        card.addSubview(statusLabel)
+
+        NSLayoutConstraint.activate([
+            statusDot.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+            statusDot.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            statusDot.widthAnchor.constraint(equalToConstant: 10),
+            statusDot.heightAnchor.constraint(equalToConstant: 10),
+            statusLabel.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+            statusLabel.leadingAnchor.constraint(equalTo: statusDot.trailingAnchor, constant: 10),
+            statusLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            card.heightAnchor.constraint(equalToConstant: 48),
+        ])
+        return card
+    }
+
+    private func updateStatusUI() {
+        let isActive = NyxelCleanupFlow.stage == .needsCleaning
+            || NyxelCleanupFlow.stage == .waitingForReturn
+
+        statusDot.backgroundColor = isActive ? greenColor : redColor
+        statusLabel.text = isActive ? "OPCIÓN ACTIVADA" : "OPCIÓN DESACTIVADA"
+        statusLabel.textColor = isActive ? greenColor : redColor
+
+        statusDot.layer.shadowColor = (isActive ? greenColor : redColor).cgColor
+        statusDot.layer.shadowRadius = 6
+        statusDot.layer.shadowOpacity = 0.8
+        statusDot.layer.shadowOffset = .zero
+
+        injectButton?.alpha = isActive ? 0.4 : 1.0
+        injectButton?.isEnabled = !isActive
+        cleanButton?.alpha = isActive ? 1.0 : 0.4
+        cleanButton?.isEnabled = isActive
+    }
+
+    // MARK: - Glass Card (activate / deactivate)
+
+    private func makeGlassCard() -> UIView {
+        let outer = UIView()
+        outer.clipsToBounds = true
+        outer.layer.cornerRadius = 20
+        outer.layer.cornerCurve = .continuous
+        outer.layer.borderWidth = 0.5
+        outer.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
+
+        let innerBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+        innerBlur.translatesAutoresizingMaskIntoConstraints = false
+        outer.addSubview(innerBlur)
+
+        injectButton = makeGlassButton(
+            icon: "bolt.fill",
+            title: "Activar",
+            subtitle: "Inyectar config",
+            action: #selector(injectTapped)
+        )
+
+        cleanButton = makeGlassButton(
+            icon: "xmark.circle",
+            title: "Desactivar",
+            subtitle: "Limpiar sesión",
+            action: #selector(cleanTapped)
+        )
+
+        let autoButton = makeGlassButton(
+            icon: "play.fill",
+            title: "Automático",
+            subtitle: "Todo en uno",
+            action: #selector(autoTapped)
+        )
+
+        let topRow = UIStackView(arrangedSubviews: [injectButton, cleanButton])
+        topRow.axis = .horizontal
+        topRow.spacing = 10
+        topRow.distribution = .fillEqually
+
+        let stack = UIStackView(arrangedSubviews: [topRow, autoButton])
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        outer.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            innerBlur.topAnchor.constraint(equalTo: outer.topAnchor),
+            innerBlur.leadingAnchor.constraint(equalTo: outer.leadingAnchor),
+            innerBlur.trailingAnchor.constraint(equalTo: outer.trailingAnchor),
+            innerBlur.bottomAnchor.constraint(equalTo: outer.bottomAnchor),
+            stack.topAnchor.constraint(equalTo: outer.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: outer.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: outer.trailingAnchor, constant: -16),
+            stack.bottomAnchor.constraint(equalTo: outer.bottomAnchor, constant: -16),
+        ])
+        return outer
+    }
+
+    private func makeGlassButton(icon: String, title: String, subtitle: String, action: Selector) -> UIButton {
+        let btn = UIButton(type: .system)
+        btn.backgroundColor = UIColor.white.withAlphaComponent(0.07)
+        btn.layer.cornerRadius = 14
+        btn.layer.cornerCurve = .continuous
+        btn.layer.borderWidth = 0.5
+        btn.layer.borderColor = UIColor.white.withAlphaComponent(0.1).cgColor
+        btn.addTarget(self, action: action, for: .touchUpInside)
+
+        let iconBg = UIView()
+        iconBg.backgroundColor = UIColor.white.withAlphaComponent(0.12)
+        iconBg.layer.cornerRadius = 12
+        iconBg.isUserInteractionEnabled = false
+        iconBg.translatesAutoresizingMaskIntoConstraints = false
+
+        let iconImg = UIImageView(image: UIImage(systemName: icon))
+        iconImg.tintColor = .white
+        iconImg.contentMode = .scaleAspectFit
+        iconImg.translatesAutoresizingMaskIntoConstraints = false
+        iconBg.addSubview(iconImg)
+
+        let titleLbl = UILabel()
+        titleLbl.text = title
+        titleLbl.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLbl.textColor = .white
+        titleLbl.isUserInteractionEnabled = false
+
+        let subLbl = UILabel()
+        subLbl.text = subtitle
+        subLbl.font = .systemFont(ofSize: 11, weight: .regular)
+        subLbl.textColor = UIColor.white.withAlphaComponent(0.45)
+        subLbl.isUserInteractionEnabled = false
+
+        btn.addSubview(iconBg)
+        btn.addSubview(titleLbl)
+        btn.addSubview(subLbl)
+
+        titleLbl.translatesAutoresizingMaskIntoConstraints = false
+        subLbl.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            btn.heightAnchor.constraint(equalToConstant: 72),
+            iconBg.leadingAnchor.constraint(equalTo: btn.leadingAnchor, constant: 12),
+            iconBg.centerYAnchor.constraint(equalTo: btn.centerYAnchor),
+            iconBg.widthAnchor.constraint(equalToConstant: 36),
+            iconBg.heightAnchor.constraint(equalToConstant: 36),
+            iconImg.centerXAnchor.constraint(equalTo: iconBg.centerXAnchor),
+            iconImg.centerYAnchor.constraint(equalTo: iconBg.centerYAnchor),
+            iconImg.widthAnchor.constraint(equalToConstant: 16),
+            iconImg.heightAnchor.constraint(equalToConstant: 16),
+            titleLbl.leadingAnchor.constraint(equalTo: iconBg.trailingAnchor, constant: 10),
+            titleLbl.topAnchor.constraint(equalTo: btn.topAnchor, constant: 18),
+            subLbl.leadingAnchor.constraint(equalTo: titleLbl.leadingAnchor),
+            subLbl.topAnchor.constraint(equalTo: titleLbl.bottomAnchor, constant: 2),
+        ])
+        return btn
+    }
+
+    // MARK: - Actions
+
+    @objc private func injectTapped() {
+        dismiss(animated: true) {
+            self.triggerAction(.inject)
+        }
+    }
+
+    @objc private func cleanTapped() {
+        dismiss(animated: true) {
+            self.triggerAction(.clean)
+        }
+    }
+
+    @objc private func autoTapped() {
+        dismiss(animated: true) {
+            self.triggerAction(.auto)
+        }
+    }
+
+    private func triggerAction(_ action: NyxelAutoAction) {
+        NyxelAutoInjectCoordinator.shared.setPending(action)
+        NotificationCenter.default.post(name: .nyxelIntentTriggered, object: nil)
+    }
+
+    // MARK: - Tip Card
+
+    private func makeTipCard() -> UIView {
+        let card = UIView()
+        card.backgroundColor = accentColor.withAlphaComponent(0.06)
+        card.layer.cornerRadius = 12
+        card.layer.cornerCurve = .continuous
+        card.layer.borderWidth = 0.5
+        card.layer.borderColor = accentColor.withAlphaComponent(0.15).cgColor
+
+        let iconView = UIImageView(image: UIImage(systemName: "hand.tap.fill"))
         iconView.tintColor = accentColor
         iconView.contentMode = .scaleAspectFit
         iconView.translatesAutoresizingMaskIntoConstraints = false
 
         let label = UILabel()
-        label.text = text
-        label.font = .systemFont(ofSize: 13, weight: .medium)
-        label.textColor = UIColor.white.withAlphaComponent(0.7)
+        label.text = "Mantén presionado el ícono de la app para acciones rápidas desde la pantalla de inicio."
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = UIColor.white.withAlphaComponent(0.5)
         label.numberOfLines = 0
 
         let row = UIStackView(arrangedSubviews: [iconView, label])
@@ -145,8 +337,8 @@ final class NyxelShortcutsSetupController: UIViewController {
         card.addSubview(row)
 
         NSLayoutConstraint.activate([
-            iconView.widthAnchor.constraint(equalToConstant: 22),
-            iconView.heightAnchor.constraint(equalToConstant: 22),
+            iconView.widthAnchor.constraint(equalToConstant: 20),
+            iconView.heightAnchor.constraint(equalToConstant: 20),
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
             row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
             row.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
@@ -155,78 +347,65 @@ final class NyxelShortcutsSetupController: UIViewController {
         return card
     }
 
-    private func makeShortcutCard(_ shortcut: ShortcutItem, tag: Int) -> UIView {
+    // MARK: - URL Cards (manual shortcuts)
+
+    private func makeURLCard(title: String, url: String, icon: String, tag: Int) -> UIView {
         let card = UIView()
-        card.backgroundColor = UIColor.white.withAlphaComponent(0.06)
-        card.layer.cornerRadius = 14
+        card.backgroundColor = UIColor.white.withAlphaComponent(0.04)
+        card.layer.cornerRadius = 10
         card.layer.cornerCurve = .continuous
-        card.layer.borderWidth = 0.5
-        card.layer.borderColor = UIColor.white.withAlphaComponent(0.1).cgColor
 
-        let iconBg = UIView()
-        iconBg.backgroundColor = accentColor.withAlphaComponent(0.15)
-        iconBg.layer.cornerRadius = 10
-        iconBg.translatesAutoresizingMaskIntoConstraints = false
-
-        let iconView = UIImageView(image: UIImage(systemName: shortcut.icon))
-        iconView.tintColor = accentColor
+        let iconView = UIImageView(image: UIImage(systemName: icon))
+        iconView.tintColor = UIColor.white.withAlphaComponent(0.4)
         iconView.contentMode = .scaleAspectFit
         iconView.translatesAutoresizingMaskIntoConstraints = false
-        iconBg.addSubview(iconView)
 
-        let titleLabel = UILabel()
-        titleLabel.text = shortcut.title
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
-        titleLabel.textColor = .white
+        let titleLbl = UILabel()
+        titleLbl.text = title
+        titleLbl.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLbl.textColor = UIColor.white.withAlphaComponent(0.6)
 
-        let subtitleLabel = UILabel()
-        subtitleLabel.text = shortcut.subtitle
-        subtitleLabel.font = .systemFont(ofSize: 12, weight: .regular)
-        subtitleLabel.textColor = UIColor.white.withAlphaComponent(0.5)
+        let urlLbl = UILabel()
+        urlLbl.text = url
+        urlLbl.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        urlLbl.textColor = UIColor.white.withAlphaComponent(0.3)
 
-        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
+        let textStack = UIStackView(arrangedSubviews: [titleLbl, urlLbl])
         textStack.axis = .vertical
-        textStack.spacing = 2
+        textStack.spacing = 1
 
-        let copyButton = UIButton(type: .system)
-        copyButton.setTitle("Copiar", for: .normal)
-        copyButton.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
-        copyButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
-        copyButton.tintColor = .white
-        copyButton.backgroundColor = accentColor
-        copyButton.layer.cornerRadius = 8
-        copyButton.contentEdgeInsets = UIEdgeInsets(top: 7, left: 10, bottom: 7, right: 12)
-        copyButton.imageEdgeInsets = UIEdgeInsets(top: 0, left: -3, bottom: 0, right: 3)
-        copyButton.tag = tag
-        copyButton.addTarget(self, action: #selector(copyURLTapped(_:)), for: .touchUpInside)
+        let copyBtn = UIButton(type: .system)
+        copyBtn.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+        copyBtn.tintColor = accentColor
+        copyBtn.tag = tag
+        copyBtn.addTarget(self, action: #selector(copyURLTapped(_:)), for: .touchUpInside)
 
-        let row = UIStackView(arrangedSubviews: [iconBg, textStack, copyButton])
+        let row = UIStackView(arrangedSubviews: [iconView, textStack, copyBtn])
         row.axis = .horizontal
         row.alignment = .center
-        row.spacing = 12
+        row.spacing = 10
         row.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(row)
 
         NSLayoutConstraint.activate([
-            iconBg.widthAnchor.constraint(equalToConstant: 40),
-            iconBg.heightAnchor.constraint(equalToConstant: 40),
-            iconView.centerXAnchor.constraint(equalTo: iconBg.centerXAnchor),
-            iconView.centerYAnchor.constraint(equalTo: iconBg.centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 18),
             iconView.heightAnchor.constraint(equalToConstant: 18),
-            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
-            row.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
-            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
+            copyBtn.widthAnchor.constraint(equalToConstant: 36),
+            copyBtn.heightAnchor.constraint(equalToConstant: 36),
+            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
+            row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8),
+            row.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
         ])
         return card
     }
 
+    private let urlSchemes = ["nyxelext://inject", "nyxelext://clean", "nyxelext://auto"]
+
     @objc private func copyURLTapped(_ sender: UIButton) {
-        guard sender.tag < shortcuts.count else { return }
-        let item = shortcuts[sender.tag]
-        UIPasteboard.general.string = item.urlScheme
-        DavizinToastCenter.shared.show(title: "Enlace copiado", subtitle: item.urlScheme, kind: .success)
+        guard sender.tag < urlSchemes.count else { return }
+        UIPasteboard.general.string = urlSchemes[sender.tag]
+        DavizinToastCenter.shared.show(title: "Enlace copiado", subtitle: urlSchemes[sender.tag], kind: .success)
     }
 
     @objc private func openShortcutsApp() {
@@ -239,10 +418,19 @@ final class NyxelShortcutsSetupController: UIViewController {
         dismiss(animated: true)
     }
 
-    private func setLetterSpacing(_ label: UILabel, _ spacing: CGFloat) {
-        guard let text = label.text else { return }
-        let attributed = NSMutableAttributedString(string: text)
-        attributed.addAttribute(.kern, value: spacing, range: NSRange(location: 0, length: text.count))
-        label.attributedText = attributed
+    // MARK: - Helpers
+
+    private func makeLabel(_ text: String, size: CGFloat, weight: UIFont.Weight, color: UIColor, spacing: CGFloat? = nil) -> UILabel {
+        let label = UILabel()
+        label.font = .systemFont(ofSize: size, weight: weight)
+        label.textColor = color
+        if let spacing {
+            let attr = NSMutableAttributedString(string: text)
+            attr.addAttribute(.kern, value: spacing, range: NSRange(location: 0, length: text.count))
+            label.attributedText = attr
+        } else {
+            label.text = text
+        }
+        return label
     }
 }
