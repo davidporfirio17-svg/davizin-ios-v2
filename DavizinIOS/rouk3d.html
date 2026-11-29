@@ -178,7 +178,8 @@
   #portraitBack{flex:none;border:1px solid rgba(160,198,244,.3);border-radius:8px;padding:6px 9px;background:#19263d;color:#d4eaff;font:inherit;font-size:.75rem}
   #uidPortrait{display:none;position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain;pointer-events:none;z-index:4}
   .show-uid-result #uidPortrait[src]{display:block}
-  .show-uid-result :is(.topbar,.mnav,.zone,.fbar,.zchip){visibility:hidden}
+  .viewer.uid-no-portrait{display:none}
+  .show-uid-result :is(#c3d,#lines,.zchip,#vload,.topbar,.mnav,.zone,.fbar,.vignette){visibility:hidden}
   .uid-details{margin:10px 0 16px;padding:12px 14px;border-radius:14px;background:rgba(10,18,32,.78);border:1px solid rgba(160,198,244,.2)}
   .uid-details summary{cursor:pointer;color:#d4eaff;font-size:.83rem;font-weight:700}
   .uid-details[open] summary{margin-bottom:12px}
@@ -318,14 +319,13 @@
   function resetPortrait() {
     requestID++;
     clearTimeout(timeout);
-    viewer.classList.remove('show-uid-result');
+    viewer.classList.remove('show-uid-result', 'uid-no-portrait');
     portrait.removeAttribute('src');
     equipment.replaceChildren();
     details.hidden = true;
     details.open = false;
     back.hidden = true;
     status.textContent = '';
-    if (typeof window.NYXEL_resetModelTextures === 'function') window.NYXEL_resetModelTextures();
   }
 
   back.addEventListener('click', resetPortrait);
@@ -460,13 +460,8 @@
         if (lookup !== requestID) return;
       }
     }
-    if (hasEquipment && clothes.length > 0) {
-      window._texStatusEl = status;
-      status.textContent = nickname + ' · Cargando atuendo…';
-      if (typeof window.NYXEL_loadOutfit === 'function') window.NYXEL_loadOutfit(clothes);
-    } else {
-      status.textContent = nickname + (hasEquipment ? '' : ' · Equipamiento no disponible');
-    }
+    viewer.classList.add('uid-no-portrait');
+    status.textContent = nickname + (hasEquipment ? ' · Retrato no disponible' : ' · Equipamiento no disponible');
     details.open = true;
   };
 
@@ -752,6 +747,7 @@
         var halo=markers[activeZone].children[1];
         if(halo)halo.scale.setScalar(1+Math.sin(t)*0.18);
       }
+      if(viewer.classList.contains("show-uid-result"))return;
       renderer.render(scene,camera);
       updateLines();
     })();
