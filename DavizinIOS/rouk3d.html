@@ -178,7 +178,8 @@
   #portraitBack{flex:none;border:1px solid rgba(160,198,244,.3);border-radius:8px;padding:6px 9px;background:#19263d;color:#d4eaff;font:inherit;font-size:.75rem}
   #uidPortrait{display:none;position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain;pointer-events:none;z-index:4}
   .show-uid-result #uidPortrait[src]{display:block}
-  .show-uid-result :is(#c3d,#lines,.zchip,#vload,.topbar,.mnav,.zone,.fbar,.vignette){visibility:hidden}
+  .show-uid-result.has-portrait :is(#c3d,#lines,.zchip,#vload,.topbar,.mnav,.zone,.fbar,.vignette){visibility:hidden}
+  .show-uid-result :is(.topbar,.mnav,.zone,.fbar){visibility:hidden}
   .uid-details{margin:10px 0 16px;padding:12px 14px;border-radius:14px;background:rgba(10,18,32,.78);border:1px solid rgba(160,198,244,.2)}
   .uid-details summary{cursor:pointer;color:#d4eaff;font-size:.83rem;font-weight:700}
   .uid-details[open] summary{margin-bottom:12px}
@@ -453,13 +454,19 @@
         portrait.src = source;
         viewer.classList.add('has-portrait');
         status.textContent = nickname;
+        details.open = true;
+        return;
       } catch (e) {
         console.log('[portrait] composición falló:', e);
         if (lookup !== requestID) return;
-        status.textContent = nickname;
       }
-    } else {
-      status.textContent = nickname;
+    }
+    var texStatus = document.createElement('p');
+    texStatus.style.cssText = 'color:#6b89b2;font-size:.62rem;text-align:center;margin:6px 0 0;min-height:1em';
+    equipment.append(texStatus);
+    window._texStatusEl = texStatus;
+    if (typeof window.NYXEL_loadOutfit === 'function' && window.OUTFIT_MAP) {
+      window.NYXEL_loadOutfit(clothes);
     }
     details.open = true;
   };
@@ -746,7 +753,7 @@
         var halo=markers[activeZone].children[1];
         if(halo)halo.scale.setScalar(1+Math.sin(t)*0.18);
       }
-      if(viewer.classList.contains("show-uid-result"))return;
+      if(viewer.classList.contains("has-portrait"))return;
       renderer.render(scene,camera);
       updateLines();
     })();
@@ -963,14 +970,23 @@
     }
     var map=window.OUTFIT_MAP;
     var matched=[],total=clothesIDs.length;
+    var usedMats={};
     for(var i=0;i<total;i++){
       var entry=map[String(clothesIDs[i])];
-      if(entry)matched.push({id:clothesIDs[i],e:entry});
+      if(entry){matched.push({id:clothesIDs[i],e:entry});usedMats[entry.m]=true;}
       else console.log('[tex] sin mapa: '+clothesIDs[i]);
     }
     console.log('[tex] encontrados '+matched.length+'/'+total);
+    for(var mi=0;mi<modelMaterials.length;mi++){
+      if(!usedMats[mi]){
+        var c=document.createElement('canvas');c.width=4;c.height=4;
+        var ctx=c.getContext('2d');ctx.fillStyle='#111820';ctx.fillRect(0,0,4,4);
+        var dt=new THREE.Texture(c);dt.flipY=false;dt.needsUpdate=true;
+        modelMaterials[mi].map=dt;modelMaterials[mi].needsUpdate=true;
+      }
+    }
     if(!matched.length){
-      if(statusEl)statusEl.textContent='Sin texturas (0/'+total+')';
+      if(statusEl)statusEl.textContent='Silueta (0/'+total+')';
       return;
     }
     if(statusEl)statusEl.textContent='Cargando texturas '+matched.length+'/'+total+'…';
@@ -986,18 +1002,16 @@
         var mat=matName?materialByName[matName]:null;
         if(!mat&&e.m>=0&&e.m<modelMaterials.length)mat=modelMaterials[e.m];
         fetchOutfitTexture(e.f).then(function(b64){
-          if(!b64||!pivot){console.log('[tex] descarga falló: '+id);failed++;upd();return;}
-          console.log('[tex] descargado: '+id+' ('+b64.length+' chars) -> '+e.f);
+          if(!b64||!pivot){failed++;upd();return;}
           var img=new Image();
           img.onload=function(){
             var tex=new THREE.Texture(img);
             tex.flipY=false;tex.encoding=THREE.sRGBEncoding;tex.needsUpdate=true;
-            if(mat){mat.map=tex;mat.needsUpdate=true;applied++;
-              console.log('[tex] aplicado: '+id+' -> '+(matName||'mat'+e.m)+' ('+img.width+'x'+img.height+')');
-            }else{console.log('[tex] mat no encontrado: '+e.m);failed++;}
+            if(mat){mat.map=tex;mat.needsUpdate=true;applied++;}
+            else{failed++;}
             upd();
           };
-          img.onerror=function(){console.log('[tex] img decode falló: '+id);failed++;upd();};
+          img.onerror=function(){failed++;upd();};
           img.src='data:image/webp;base64,'+b64;
         });
       })(matched[j].id,matched[j].e);
