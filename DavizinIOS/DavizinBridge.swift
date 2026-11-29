@@ -161,14 +161,6 @@ final class DavizinBridge {
 
                 KeyValidator.fetchHoloModes(key: upperKey) { _ in }
 
-                let dev = NyxelDeviceInfo.versionTuple
-                if NyxelSupportPolicy.requiresPairingTunnel(
-                    major: dev.major, minor: dev.minor,
-                    patch: dev.patch, build: NyxelSupportPolicy.currentBuild
-                ) {
-                    DavizinPrewarmContainerCache()
-                }
-
                 self?.startCountdown()
 
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -298,10 +290,8 @@ final class DavizinBridge {
                     NyxelActivityLog.record("iOS 27+: per-container grants via worse_query (sin kernel exploit)")
                 } else if sandbox_access_is_active() != 0 {
                     NyxelActivityLog.record("Sandbox ya activo, omitiendo kexploit")
-                } else if DavizinTrySymlinkEscape() {
-                    NyxelActivityLog.record("WQ-SYM sandbox escape exitoso (sin kernel exploit)")
                 } else {
-                    NyxelActivityLog.record("Sandbox no activo, WQ-SYM falló, ejecutando kexploit...")
+                    NyxelActivityLog.record("Sandbox no activo, ejecutando kexploit...")
                     let exploitResult = kexploit_opa334()
                     guard exploitResult == 0 else {
                         let code = abs(exploitResult)
@@ -318,9 +308,6 @@ final class DavizinBridge {
                     let escapeResult = sandbox_escape(selfProc)
                     let sandboxActive = sandbox_access_is_active() != 0
                     NyxelActivityLog.record("Exploit pre-inyección: sandbox_escape=\(escapeResult), activo=\(sandboxActive)")
-
-                    let platResult = sandbox_set_platform_binary(selfProc)
-                    NyxelActivityLog.record("DIAG CS_PLATFORM_BINARY: result=\(platResult)")
 
                     guard escapeResult == 0 && sandboxActive else {
                         let message = "SBX-001 — El exploit terminó, pero el sandbox escape no quedó activo (\(escapeResult))."
@@ -489,18 +476,7 @@ final class DavizinBridge {
                     return
                 }
 
-                NyxelActivityLog.record("Intentando WQ-SYM sandbox escape (sin kernel exploit)...")
-                if DavizinTrySymlinkEscape() {
-                    NyxelActivityLog.record("WQ-SYM sandbox escape exitoso")
-                    DispatchQueue.main.async {
-                        self.operationInFlight = false
-                        self.hapticFeedback(success: true)
-                        self.vc?.setOperationState(.succeeded("Sistema preparado (WQ-SYM) ✓"))
-                        DavizinToastCenter.shared.show(title: "Entorno listo", kind: .success)
-                    }
-                    return
-                }
-                NyxelActivityLog.record("WQ-SYM falló, iniciando kexploit_opa334...")
+                NyxelActivityLog.record("Iniciando kexploit_opa334...")
 
                 let exploitResult = kexploit_opa334()
                 guard exploitResult == 0 else {
@@ -520,9 +496,6 @@ final class DavizinBridge {
                 let escapeResult = sandbox_escape(selfProc)
                 let active = sandbox_access_is_active() != 0
                 NyxelActivityLog.record("sandbox_escape return=\(escapeResult), activo: \(active)")
-
-                let platResult = sandbox_set_platform_binary(selfProc)
-                NyxelActivityLog.record("DIAG CS_PLATFORM_BINARY: result=\(platResult)")
 
                 DispatchQueue.main.async {
                     self.operationInFlight = false
