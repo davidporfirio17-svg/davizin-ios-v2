@@ -1,4 +1,5 @@
 import UIKit
+import UserNotifications
 
 enum NyxelAutoAction: String {
     case inject
@@ -114,7 +115,9 @@ final class NyxelAutoInjectCoordinator {
                     NyxelActivityLog.record("Auto: inyección exitosa, abriendo juego...")
                     viewController.setOperationState(.succeeded(result.message))
                     DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    SoundService.shared.playActivationVoice()
+                    Self.sendStatusNotification(activated: true, subtitle: mode.displayName)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                         Self.scheduleBackgroundClean(for: game, delay: 6.0)
                         Self.openGame(game, from: viewController)
                     }
@@ -179,7 +182,9 @@ final class NyxelAutoInjectCoordinator {
                     NyxelActivityLog.record("AutoInject: inyección exitosa, abriendo juego...")
                     viewController.setOperationState(.succeeded(result.message))
                     DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    SoundService.shared.playActivationVoice()
+                    Self.sendStatusNotification(activated: true, subtitle: mode.displayName)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                         Self.openGame(game, from: viewController)
                     }
                 } else {
@@ -217,7 +222,9 @@ final class NyxelAutoInjectCoordinator {
                     NyxelActivityLog.record("AutoClean: limpieza exitosa, abriendo juego...")
                     viewController.setOperationState(.succeeded(result.message))
                     DavizinToastCenter.shared.show(title: "Ya se desactivó", subtitle: "Sesión limpiada", kind: .success)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    SoundService.shared.playDeactivationVoice()
+                    Self.sendStatusNotification(activated: false, subtitle: "Sesión limpiada")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                         Self.openGame(game, from: viewController)
                     }
                 } else {
@@ -270,5 +277,28 @@ final class NyxelAutoInjectCoordinator {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         vc.present(alert, animated: true)
+    }
+
+    // MARK: - Notificación local (banner glass sobre Free Fire)
+
+    static func sendStatusNotification(activated: Bool, subtitle: String? = nil) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+
+            let content = UNMutableNotificationContent()
+            content.title = activated ? "Opción activada ✓" : "Opción desactivada ✓"
+            if let subtitle { content.body = subtitle }
+            content.sound = .default
+
+            if !activated,
+               Bundle.main.url(forResource: "opcion_desactivada", withExtension: "m4a") != nil {
+                content.sound = UNNotificationSound(named: UNNotificationSoundName("opcion_desactivada.m4a"))
+            }
+
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.3, repeats: false)
+            let request = UNNotificationRequest(identifier: "nyxel.status.\(UUID().uuidString)", content: content, trigger: trigger)
+            center.add(request)
+        }
     }
 }
