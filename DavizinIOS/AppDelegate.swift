@@ -22,6 +22,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         // Initialize Nyxel logging and system detection
         _ = retainGrappaTokenSymbol(0, 0, 0, nil, 0, nil, nil, 0)
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         clearLegacyInjectionNotifications()
         application.logNyxelLaunchInfo()
         // Precarga el catálogo de items (ropa/banners/pets/...) en background

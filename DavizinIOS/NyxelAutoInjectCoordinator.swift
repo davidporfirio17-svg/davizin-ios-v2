@@ -139,9 +139,13 @@ final class NyxelAutoInjectCoordinator {
         }
 
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) {
-            let _ = InjectorService.uninject(game: game)
+            let result = InjectorService.uninject(game: game)
             NyxelCleanupFlow.finishCycle()
             NyxelActivityLog.record("Auto: limpieza automática en background completada")
+
+            if result.success {
+                sendStatusNotification(activated: false, subtitle: "Sesión limpiada")
+            }
 
             UIApplication.shared.endBackgroundTask(bgTask)
             bgTask = .invalid
@@ -279,23 +283,19 @@ final class NyxelAutoInjectCoordinator {
     // MARK: - Notificación local (banner glass sobre Free Fire)
 
     static func sendStatusNotification(activated: Bool, subtitle: String? = nil) {
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
+        let content = UNMutableNotificationContent()
+        content.title = activated ? "Opción activada ✓" : "Opción desactivada ✓"
+        if let subtitle { content.body = subtitle }
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
 
-            let content = UNMutableNotificationContent()
-            content.title = activated ? "Opción activada ✓" : "Opción desactivada ✓"
-            if let subtitle { content.body = subtitle }
-            content.sound = .default
-
-            if !activated,
-               Bundle.main.url(forResource: "opcion_desactivada", withExtension: "m4a") != nil {
-                content.sound = UNNotificationSound(named: UNNotificationSoundName("opcion_desactivada.m4a"))
-            }
-
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 2.0, repeats: false)
-            let request = UNNotificationRequest(identifier: "nyxel.status.\(UUID().uuidString)", content: content, trigger: trigger)
-            center.add(request)
+        if !activated,
+           Bundle.main.url(forResource: "opcion_desactivada", withExtension: "m4a") != nil {
+            content.sound = UNNotificationSound(named: UNNotificationSoundName("opcion_desactivada.m4a"))
         }
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1.5, repeats: false)
+        let request = UNNotificationRequest(identifier: "nyxel.status.\(UUID().uuidString)", content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request)
     }
 }
