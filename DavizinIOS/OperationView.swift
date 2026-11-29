@@ -17,6 +17,7 @@ final class OperationView: UIView {
     private let noticeStack = UIStackView()
     private let successCard = UIView()
     private let successLabel = UILabel()
+    private var preflightText: String?
 
     // Estado 1 (antes de inyectar): solo estos dos son visibles.
     private let runButton = DavizinButton(title: "PREPARAR ENTORNO", style: .secondary)
@@ -88,7 +89,8 @@ final class OperationView: UIView {
     }
 
     func setPreflight(_ lines: [String]) {
-        checklistLabel.text = "VERIFICACIÓN\n" + lines.joined(separator: "\n")
+        preflightText = "VERIFICACIÓN\n" + lines.joined(separator: "\n")
+        checklistLabel.text = preflightText
     }
 
     func setCleanupRecoveryMode() {
@@ -163,12 +165,12 @@ final class OperationView: UIView {
                 SessionStats.recordInjection()
                 showPostInjectButtons(animated: true)
             } else {
-                // Exito de "Ejecutar" o "Limpiar" -> se queda/regresa al estado pre-inyeccion.
                 if lastWasClean {
                     SoundService.shared.playDeactivationVoice()
                     lastWasClean = false
                 }
                 showPreInjectButtons(animated: true)
+                if let text = preflightText { checklistLabel.text = text }
             }
         case .failed(let message):
             setStatusIndicator(color: AppTheme.failure, pulse: false)
