@@ -732,8 +732,17 @@ final class ViewController: UIViewController {
         if currentStage != .extras { stageBeforeExtras = currentStage }
         currentStage = .extras
         extrasMode = true
+
+        let holoModes = DavizinModeCatalog.holoEnabledModes(for: selectedGame)
+        if NyxelCleanupFlow.hasPendingWork,
+           let injectedHolo = holoModes.first(where: { InjectorService.isModeAlreadyInjected(game: selectedGame, mode: $0) }) {
+            selectedMode = injectedHolo
+            showOperation(animated: animated)
+            return
+        }
+
         setBottomNavigation(visible: true, selected: .extras)
-        let modes = DavizinModeCatalog.holoEnabledModes(for: selectedGame)
+        let modes = holoModes
         if let firstHolo = modes.first, selectedMode == nil || !modes.contains(selectedMode!) {
             selectedMode = firstHolo
         }

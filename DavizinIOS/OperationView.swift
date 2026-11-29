@@ -397,13 +397,13 @@ final class OperationView: UIView {
         case .readyToOpen:
             cleanButton.setTitle("LIMPIAR SESIÓN", for: .normal)
             setStatusIndicator(color: AppTheme.success, pulse: false)
-            statusLabel.text = "Configuración lista. Abre el juego."
+            statusLabel.text = "Configuración lista. Abre el juego o limpia."
             statusLabel.textColor = AppTheme.success
-            checklistLabel.text = "SIGUIENTE PASO\n✓ Abre Free Fire y espera 8–10 segundos.\n✓ Regresa a Nyxel para limpiar la sesión."
-            setButtonsVisible(run: false, inject: false, clean: false, openGame: true, animated: false)
+            checklistLabel.text = "SIGUIENTE PASO\n✓ Abre Free Fire y espera 8–10 segundos.\n✓ O limpia la sesión directamente."
+            setButtonsVisible(run: false, inject: false, clean: true, openGame: true, animated: false)
             openGameButton.setTitle("ABRIR JUEGO", for: .normal)
             openGameButton.isEnabled = !operationState.isBusy
-            cleanButton.isEnabled = false
+            cleanButton.isEnabled = !operationState.isBusy
         case .waitingForReturn:
             setStatusIndicator(color: AppTheme.warm, pulse: true)
             statusLabel.text = "Vuelve a Nyxel y limpia la sesión sí o sí."
