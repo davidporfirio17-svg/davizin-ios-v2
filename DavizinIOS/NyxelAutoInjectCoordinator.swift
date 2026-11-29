@@ -117,9 +117,10 @@ final class NyxelAutoInjectCoordinator {
                     DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
                     SoundService.shared.playActivationVoice()
                     Self.sendStatusNotification(activated: true, subtitle: mode.displayName)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                        Self.scheduleBackgroundClean(for: game, delay: 6.0)
-                        Self.openGame(game, from: viewController)
+                    Self.scheduleBackgroundClean(for: game, delay: 6.0)
+                    Self.openGame(game, from: viewController)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                        NyxelCleanupFlow.cancelReminder()
                     }
                 } else {
                     NyxelActivityLog.record("Auto: inyección falló — \(result.message)")
@@ -184,9 +185,7 @@ final class NyxelAutoInjectCoordinator {
                     DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
                     SoundService.shared.playActivationVoice()
                     Self.sendStatusNotification(activated: true, subtitle: mode.displayName)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                        Self.openGame(game, from: viewController)
-                    }
+                    Self.openGame(game, from: viewController)
                 } else {
                     NyxelActivityLog.record("AutoInject: inyección falló — \(result.message)")
                     viewController.setOperationState(.failed(result.message))
@@ -224,9 +223,7 @@ final class NyxelAutoInjectCoordinator {
                     DavizinToastCenter.shared.show(title: "Ya se desactivó", subtitle: "Sesión limpiada", kind: .success)
                     SoundService.shared.playDeactivationVoice()
                     Self.sendStatusNotification(activated: false, subtitle: "Sesión limpiada")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                        Self.openGame(game, from: viewController)
-                    }
+                    Self.openGame(game, from: viewController)
                 } else {
                     NyxelActivityLog.record("AutoClean: limpieza falló — \(result.message)")
                     viewController.setOperationState(.failed(result.message))
@@ -296,7 +293,7 @@ final class NyxelAutoInjectCoordinator {
                 content.sound = UNNotificationSound(named: UNNotificationSoundName("opcion_desactivada.m4a"))
             }
 
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.3, repeats: false)
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 2.0, repeats: false)
             let request = UNNotificationRequest(identifier: "nyxel.status.\(UUID().uuidString)", content: content, trigger: trigger)
             center.add(request)
         }
