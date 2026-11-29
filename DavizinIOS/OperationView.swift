@@ -93,12 +93,12 @@ final class OperationView: UIView {
 
     func setCleanupRecoveryMode() {
         titleLabel.text = "SESIÓN ACTIVA"
-        subtitleLabel.text = "Puedes limpiar la sesión o inyectar otro modo."
+        subtitleLabel.text = "Puedes desactivar este modo o inyectar otro."
         noticeCard.isHidden = true
         runButton.isHidden = true
         injectButton.isHidden = true
         successCard.isHidden = true
-        checklistLabel.text = "OPCIONES\n✓ Limpia todo de una vez.\n✓ O inyecta otro modo antes de limpiar."
+        checklistLabel.text = "OPCIONES\n✓ Desactiva solo este modo.\n✓ O inyecta otro modo antes."
     }
 
     override init(frame: CGRect) {
@@ -415,11 +415,11 @@ final class OperationView: UIView {
             openGameButton.isEnabled = false
         case .needsCleaning:
             setStatusIndicator(color: AppTheme.warm, pulse: true)
-            statusLabel.text = "Inyección activa. Limpia o inyecta otro modo."
+            statusLabel.text = "Inyección activa. Limpia este modo o inyecta otro."
             statusLabel.textColor = AppTheme.warm
-            checklistLabel.text = "OPCIONES\n✓ Puedes inyectar otro modo antes de limpiar.\n✓ O limpia todo de una vez."
+            checklistLabel.text = "OPCIONES\n✓ Desactiva solo este modo.\n✓ O inyecta otro modo antes de limpiar."
             setButtonsVisible(run: false, inject: false, clean: true, openGame: false, animated: false)
-            cleanButton.setTitle("LIMPIAR TODO SÍ O SÍ", for: .normal)
+            cleanButton.setTitle("DESACTIVAR ESTE MODO", for: .normal)
             cleanButton.isEnabled = !operationState.isBusy
             injectMoreButton.isHidden = false
             injectMoreButton.alpha = 1

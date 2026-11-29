@@ -98,6 +98,19 @@ private func clearAllActivePaths(for game: DavizinGame) {
     UserDefaults.standard.removeObject(forKey: activePathKey(for: game))
 }
 
+private func removeActivePath(_ path: String, for game: DavizinGame) {
+    var paths = storedActivePaths(for: game)
+    paths.removeAll { $0 == path }
+    if paths.isEmpty {
+        clearAllActivePaths(for: game)
+    } else {
+        UserDefaults.standard.set(paths, forKey: activePathsKey(for: game))
+        if let last = paths.last {
+            UserDefaults.standard.set(last, forKey: activePathKey(for: game))
+        }
+    }
+}
+
 private func originalMissingKey(for game: DavizinGame) -> String {
     return game == .freeFireMax ? "dz_original_missing_max" : "dz_original_missing_normal"
 }
@@ -988,6 +1001,47 @@ class InjectorService {
         }
         try? fm.removeItem(at: backupURL)
         NyxelActivityLog.record("Multi-clean: restaurado \(activeRel)")
+    }
+
+    static func uninjectMode(game: DavizinGame, mode: DavizinMode) -> InjectorResult {
+        let targetRel = destPathRel(for: game, mode: mode)
+        guard storedActivePaths(for: game).contains(targetRel) else {
+            return InjectorResult(success: true, message: "Este modo ya está limpio.")
+        }
+
+        let fm = FileManager.default
+        let bID = bundleID(for: game)
+        var mcmErr: NSString?
+        guard let container = DavizinGetContainerPath(bID, &mcmErr) else {
+            return InjectorResult(success: false, message: (mcmErr as String?) ?? "Container no encontrado")
+        }
+
+        if let backupURL = try? localRestoreBackupURL(for: game, relativePath: targetRel),
+           fm.fileExists(atPath: backupURL.path),
+           let backupData = try? Data(contentsOf: backupURL),
+           !backupData.isEmpty {
+            if let error = writeToContainer(backupData, relPath: targetRel, container: container, bundleID: bID) {
+                return InjectorResult(success: false, message: "No se pudo restaurar \(mode.displayName): \(error.localizedDescription)")
+            }
+            try? fm.removeItem(at: backupURL)
+        } else {
+            let backupRel = disguisedBackupPath(for: targetRel)
+            if let legacyData = readFromContainer(relPath: backupRel, container: container, bundleID: bID), !legacyData.isEmpty {
+                if let error = writeToContainer(legacyData, relPath: targetRel, container: container, bundleID: bID) {
+                    return InjectorResult(success: false, message: "No se pudo restaurar \(mode.displayName): \(error.localizedDescription)")
+                }
+            }
+            NyxelActivityLog.record("uninjectMode: sin respaldo para \(targetRel), limpiando tracking")
+        }
+
+        removeActivePath(targetRel, for: game)
+        NyxelActivityLog.record("Modo \(mode.displayName) restaurado individualmente (\(targetRel))")
+
+        let remaining = storedActivePaths(for: game).count
+        let msg = remaining > 0
+            ? "\(mode.displayName) desactivado. Quedan \(remaining) modo(s) activo(s)."
+            : "\(mode.displayName) desactivado. Sesión limpia."
+        return InjectorResult(success: true, message: msg)
     }
 
     static func uninject(game: DavizinGame) -> InjectorResult {

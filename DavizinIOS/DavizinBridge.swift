@@ -412,7 +412,7 @@ final class DavizinBridge {
             NyxelActivityLog.record("Multi-inject: inyección adicional con limpieza pendiente")
         }
         if operation == .clean {
-            guard NyxelCleanupFlow.stage == .needsCleaning else {
+            guard NyxelCleanupFlow.hasPendingWork else {
                 vc?.setOperationState(.failed("No hay una limpieza pendiente que pueda confirmarse."))
                 return
             }
@@ -552,20 +552,30 @@ final class DavizinBridge {
         case .clean:
             vc?.setOperationState(.cleaning)
             let game = selectedGame
+            let mode = selectedMode
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let self = self else { return }
-                let result = InjectorService.uninject(game: game)
+                let result: InjectorResult
+                if let mode {
+                    result = InjectorService.uninjectMode(game: game, mode: mode)
+                } else {
+                    result = InjectorService.uninject(game: game)
+                }
                 DispatchQueue.main.async {
                     self.hapticFeedback(success: result.success)
                     self.operationInFlight = false
-                    if result.success { NyxelCleanupFlow.markCleaningSucceeded(for: game) }
+                    if result.success {
+                        if InjectorService.activeInjectionCount(for: game) == 0 {
+                            NyxelCleanupFlow.markCleaningSucceeded(for: game)
+                        }
+                    }
                     self.vc?.setOperationState(
                         result.success
                             ? .succeeded(result.message)
                             : .failed(result.message)
                     )
                     if result.success {
-                        DavizinToastCenter.shared.show(title: "Ya se desactivó", subtitle: "Sesión limpiada", kind: .success)
+                        DavizinToastCenter.shared.show(title: "Ya se desactivó", subtitle: result.message, kind: .success)
                     } else {
                         DavizinToastCenter.shared.show(title: "No se pudo desactivar", subtitle: result.message, kind: .danger)
                     }
