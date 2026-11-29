@@ -617,6 +617,9 @@ final class ViewController: UIViewController {
         }
         operationView = screen
         display(screen, animated: animated)
+        if InjectorService.isModeAlreadyInjected(game: selectedGame, mode: selectedMode) {
+            screen.applyCleanupStage(NyxelCleanupFlow.stage)
+        }
     }
 
     /// Perfil: accesible desde el avatar del header en cualquier pantalla (excepto login).

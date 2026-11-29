@@ -169,6 +169,15 @@ private func requiresPairingTransportOnCurrentDevice() -> Bool {
 private let kCacheBaseURL = "https://dz.davidporfirio17.workers.dev"
 
 class InjectorService {
+    static func isModeAlreadyInjected(game: DavizinGame, mode: DavizinMode) -> Bool {
+        let path = destPathRel(for: game, mode: mode)
+        return storedActivePaths(for: game).contains(path)
+    }
+
+    static func activeInjectionCount(for game: DavizinGame) -> Int {
+        storedActivePaths(for: game).count
+    }
+
     private static let mcmLookupQueue = DispatchQueue(label: "com.davizin.mcm-container-lookup", qos: .userInitiated)
     private static let kAirLiftFailedKey = "dz_airlift_failed_session"
     private static var airLiftFailedOnce: Bool {
@@ -862,11 +871,11 @@ class InjectorService {
         } else if let legacyBackup = readFromContainer(relPath: backupRel, container: containerPath, bundleID: bid), !legacyBackup.isEmpty {
             originalData = legacyBackup
             NyxelActivityLog.record("DIAG PASO 9 respaldo remoto anterior encontrado; se migrara al almacenamiento privado")
-        } else if previousPath != nil && !previousRestoreWasConfirmed {
+        } else if previousPath == activeRel && !previousRestoreWasConfirmed {
             let msg = "Hay una sesion anterior sin restauracion confirmada y no se encontro su respaldo. No se volvera a inyectar para evitar perder el original."
             NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
             return InjectorResult(success: false, message: msg)
-        } else if previousPath != nil && UserDefaults.standard.bool(forKey: originalMissingKey(for: game)) {
+        } else if previousPath == activeRel && UserDefaults.standard.bool(forKey: originalMissingKey(for: game)) {
             let msg = "El build anterior marco el original como ausente y no dejo un respaldo legible. Repara o vuelve a descargar los archivos del juego antes de inyectar."
             NyxelActivityLog.record("DIAG PASO 9 FALLO: \(msg)")
             return InjectorResult(success: false, message: msg)
