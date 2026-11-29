@@ -118,6 +118,7 @@ final class ViewController: UIViewController {
         screen.selectedMode = mode ?? selectedMode
         screen.setCleanupRecoveryMode()
         screen.onOpenGame = { [weak self] in self?.openGame(game) }
+        screen.onConfigureShortcuts = { [weak self] in self?.presentShortcutsSetup() }
         operationView = screen
         display(screen, animated: true)
         screen.applyCleanupStage(NyxelCleanupFlow.stage)
@@ -607,6 +608,7 @@ final class ViewController: UIViewController {
         screen.onOpenGame = { [weak self] in
             self?.openGame(gameToOpen)
         }
+        screen.onConfigureShortcuts = { [weak self] in self?.presentShortcutsSetup() }
         operationView = screen
         display(screen, animated: animated)
         if NyxelCleanupFlow.hasPendingWork {
@@ -740,6 +742,16 @@ final class ViewController: UIViewController {
     }
 
 	/// Abre Free Fire (MAX o normal) usando su esquema de URL.
+	private func presentShortcutsSetup() {
+		let vc = NyxelShortcutsSetupController()
+		vc.modalPresentationStyle = .pageSheet
+		if let sheet = vc.sheetPresentationController {
+			sheet.detents = [.medium()]
+			sheet.prefersGrabberVisible = true
+		}
+		present(vc, animated: true)
+	}
+
 	private func openGame(_ game: DavizinGame) {
 		let beginOpening = { [weak self] in
 			DispatchQueue.main.async { self?.performOpenGame(game) }
