@@ -737,7 +737,7 @@ final class ViewController: UIViewController {
         if NyxelCleanupFlow.hasPendingWork,
            let injectedHolo = holoModes.first(where: { InjectorService.isModeAlreadyInjected(game: selectedGame, mode: $0) }) {
             selectedMode = injectedHolo
-            showOperation(animated: animated)
+            onModeSelected?(injectedHolo)
             return
         }
 

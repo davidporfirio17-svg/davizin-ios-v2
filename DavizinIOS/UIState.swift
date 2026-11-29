@@ -254,9 +254,16 @@ enum NyxelCleanupFlow {
     }
 
     static func markCleaningSucceeded(for game: DavizinGame) {
-        guard stage == .needsCleaning, storedGame == game else { return }
-        storedStage = .readyToReopen
-        cancelReminder()
+        guard storedGame == game else { return }
+        switch stage {
+        case .needsCleaning:
+            storedStage = .readyToReopen
+            cancelReminder()
+        case .readyToOpen:
+            finishCycle()
+        default:
+            break
+        }
     }
 
     static func finishCycle() {
