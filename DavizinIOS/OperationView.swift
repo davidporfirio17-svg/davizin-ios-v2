@@ -29,7 +29,6 @@ final class OperationView: UIView {
     private let injectMoreButton = DavizinButton(title: "INYECTAR OTRO MODO", style: .secondary)
     var onOpenGame: (() -> Void)?
     var onInjectMore: (() -> Void)?
-    var suppressCleanupOverride = false
 
     private let statusDot = UIView()
     private let statusLabel = UILabel()
@@ -114,7 +113,6 @@ final class OperationView: UIView {
 
     func setState(_ state: DavizinOperationState) {
         operationState = state
-        if state.isBusy { suppressCleanupOverride = false }
         successCard.isHidden = true
         statusLabel.textColor = AppTheme.secondaryText
         runButton.setLoading(false)
@@ -186,9 +184,7 @@ final class OperationView: UIView {
         injectButton.isEnabled = enabled
         cleanButton.isEnabled = enabled
         openGameButton.isEnabled = enabled
-        if enabled, NyxelCleanupFlow.hasPendingWork, !suppressCleanupOverride {
-            applyCleanupStage(NyxelCleanupFlow.stage)
-        }
+        injectMoreButton.isEnabled = enabled
     }
 
     func setProgressMessage(_ message: String) {

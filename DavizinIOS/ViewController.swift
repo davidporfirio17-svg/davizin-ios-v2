@@ -336,8 +336,8 @@ final class ViewController: UIViewController {
             showLogin(animated: true)
             return
         }
-        if NyxelCleanupFlow.hasPendingWork, let game = NyxelCleanupFlow.game {
-            showCleanupRecoveryScreen(for: game)
+        if NyxelCleanupFlow.hasPendingWork, currentStage == .operation, let opView = operationView {
+            opView.applyCleanupStage(NyxelCleanupFlow.stage)
         }
     }
 
@@ -614,9 +614,6 @@ final class ViewController: UIViewController {
         screen.onInjectMore = { [weak self] in
             guard let self else { return }
             self.showModeSelection(animated: true)
-        }
-        if NyxelCleanupFlow.hasPendingWork {
-            screen.suppressCleanupOverride = true
         }
         operationView = screen
         display(screen, animated: animated)
