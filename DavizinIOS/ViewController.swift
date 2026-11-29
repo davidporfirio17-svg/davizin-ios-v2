@@ -134,12 +134,10 @@ final class ViewController: UIViewController {
     func setOperationState(_ state: DavizinOperationState) {
         operationView?.setState(state)
         switch state {
-        case .succeeded(let message):
+        case .succeeded:
             NyxelActivityLog.record("Operación completada")
-            DavizinToastCenter.shared.show(title: "Operación completada", subtitle: message, kind: .success)
-        case .failed(let message):
+        case .failed:
             NyxelActivityLog.record("Operación fallida")
-            DavizinToastCenter.shared.show(title: "Operación fallida", subtitle: message, kind: .danger)
         default:
             break
         }

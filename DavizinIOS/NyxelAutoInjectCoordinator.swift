@@ -113,6 +113,7 @@ final class NyxelAutoInjectCoordinator {
                 if result.success {
                     NyxelActivityLog.record("Auto: inyección exitosa, abriendo juego...")
                     viewController.setOperationState(.succeeded(result.message))
+                    DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                         Self.scheduleBackgroundClean(for: game, delay: 6.0)
                         Self.openGame(game, from: viewController)
@@ -120,6 +121,7 @@ final class NyxelAutoInjectCoordinator {
                 } else {
                     NyxelActivityLog.record("Auto: inyección falló — \(result.message)")
                     viewController.setOperationState(.failed(result.message))
+                    DavizinToastCenter.shared.show(title: "No se pudo activar", subtitle: result.message, kind: .danger)
                 }
             }
         }
@@ -176,12 +178,14 @@ final class NyxelAutoInjectCoordinator {
                 if result.success {
                     NyxelActivityLog.record("AutoInject: inyección exitosa, abriendo juego...")
                     viewController.setOperationState(.succeeded(result.message))
+                    DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                         Self.openGame(game, from: viewController)
                     }
                 } else {
                     NyxelActivityLog.record("AutoInject: inyección falló — \(result.message)")
                     viewController.setOperationState(.failed(result.message))
+                    DavizinToastCenter.shared.show(title: "No se pudo activar", subtitle: result.message, kind: .danger)
                 }
             }
         }
@@ -212,12 +216,14 @@ final class NyxelAutoInjectCoordinator {
                     NyxelCleanupFlow.finishCycle()
                     NyxelActivityLog.record("AutoClean: limpieza exitosa, abriendo juego...")
                     viewController.setOperationState(.succeeded(result.message))
+                    DavizinToastCenter.shared.show(title: "Ya se desactivó", subtitle: "Sesión limpiada", kind: .success)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                         Self.openGame(game, from: viewController)
                     }
                 } else {
                     NyxelActivityLog.record("AutoClean: limpieza falló — \(result.message)")
                     viewController.setOperationState(.failed(result.message))
+                    DavizinToastCenter.shared.show(title: "No se pudo desactivar", subtitle: result.message, kind: .danger)
                 }
             }
         }

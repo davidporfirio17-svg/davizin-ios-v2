@@ -347,6 +347,11 @@ final class DavizinBridge {
                         self.hapticFeedback(success: result.success)
                         self.operationInFlight = false
                         self.vc?.setOperationState(result.success ? .succeeded(result.message) : .failed(result.message))
+                        if result.success {
+                            DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
+                        } else {
+                            DavizinToastCenter.shared.show(title: "No se pudo activar", subtitle: result.message, kind: .danger)
+                        }
                     }
                 }
             }
@@ -395,6 +400,11 @@ final class DavizinBridge {
                 if ok { DavizinModeCatalog.markConsumed(mode.id) }
                 self.operationInFlight = false
                 self.vc?.setOperationState(ok ? .succeeded(result.message) : .failed("La inyección se realizó, pero no se pudo confirmar el consumo del modo. No vuelvas a intentarlo hasta revisar la conexión."))
+                if ok {
+                    DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
+                } else {
+                    DavizinToastCenter.shared.show(title: "Activado con advertencia", subtitle: "No se confirmó el consumo del modo", kind: .warning)
+                }
             }
         }.resume()
     }
@@ -481,6 +491,7 @@ final class DavizinBridge {
                     DispatchQueue.main.async {
                         self.operationInFlight = false
                         self.vc?.setOperationState(.succeeded("Sandbox ya activo ✓"))
+                        DavizinToastCenter.shared.show(title: "Entorno listo", subtitle: "Sandbox ya activo", kind: .success)
                     }
                     return
                 }
@@ -492,6 +503,7 @@ final class DavizinBridge {
                         self.operationInFlight = false
                         self.hapticFeedback(success: true)
                         self.vc?.setOperationState(.succeeded("Sistema preparado (WQ-SYM) ✓"))
+                        DavizinToastCenter.shared.show(title: "Entorno listo", kind: .success)
                     }
                     return
                 }
@@ -505,6 +517,7 @@ final class DavizinBridge {
                     DispatchQueue.main.async {
                         self.operationInFlight = false
                         self.vc?.setOperationState(.failed("KXP-\(code) — \(detail)"))
+                        DavizinToastCenter.shared.show(title: "Entorno no preparado", subtitle: detail, kind: .danger)
                     }
                     return
                 }
@@ -524,6 +537,11 @@ final class DavizinBridge {
                     self.vc?.setOperationState(active
                         ? .succeeded("Sistema preparado ✓")
                         : .failed("SBX-001 — Sandbox escape no verificado."))
+                    if active {
+                        DavizinToastCenter.shared.show(title: "Entorno listo", kind: .success)
+                    } else {
+                        DavizinToastCenter.shared.show(title: "Entorno no preparado", subtitle: "Sandbox escape no verificado", kind: .danger)
+                    }
                 }
             }
 
@@ -553,6 +571,11 @@ final class DavizinBridge {
                             ? .succeeded(result.message)
                             : .failed(result.message)
                     )
+                    if result.success {
+                        DavizinToastCenter.shared.show(title: "Ya se desactivó", subtitle: "Sesión limpiada", kind: .success)
+                    } else {
+                        DavizinToastCenter.shared.show(title: "No se pudo desactivar", subtitle: result.message, kind: .danger)
+                    }
                 }
             }
         }
