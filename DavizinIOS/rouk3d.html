@@ -177,8 +177,8 @@
   #portraitStatus{margin:0;color:#cbd9ee;font-size:.75rem;min-height:1.1em}
   #portraitBack{flex:none;border:1px solid rgba(160,198,244,.3);border-radius:8px;padding:6px 9px;background:#19263d;color:#d4eaff;font:inherit;font-size:.75rem}
   #uidPortrait{display:none;position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain;pointer-events:none;z-index:4}
-  .show-uid-portrait #uidPortrait{display:block}
-  .show-uid-portrait :is(#c3d,#lines,.zchip,#vload,.topbar,.mnav,.zone,.fbar,.vignette){visibility:hidden}
+  .show-uid-result #uidPortrait[src]{display:block}
+  .show-uid-result.has-portrait :is(#c3d,#lines,.zchip,#vload,.topbar,.mnav,.zone,.fbar,.vignette){visibility:hidden}
   .uid-details{margin:10px 0 16px;padding:12px 14px;border-radius:14px;background:rgba(10,18,32,.78);border:1px solid rgba(160,198,244,.2)}
   .uid-details summary{cursor:pointer;color:#d4eaff;font-size:.83rem;font-weight:700}
   .uid-details[open] summary{margin-bottom:12px}
@@ -318,7 +318,7 @@
   function resetPortrait() {
     requestID++;
     clearTimeout(timeout);
-    viewer.classList.remove('show-uid-portrait');
+    viewer.classList.remove('show-uid-result', 'has-portrait');
     portrait.removeAttribute('src');
     equipment.replaceChildren();
     details.hidden = true;
@@ -364,10 +364,12 @@
     }
     const lookup = requestID;
     requestedUID = uid;
+    viewer.classList.add('show-uid-result');
+    back.hidden = false;
     status.textContent = 'Consultando...';
     timeout = setTimeout(() => {
       if (lookup === requestID) {
-        resetPortrait();
+        requestID++;
         status.textContent = 'La consulta tardo demasiado. Intentalo de nuevo.';
       }
     }, 30000);
@@ -438,6 +440,25 @@
           label.textContent = itemID + ' · sin imagen';
         }
       });
+    }
+    if (savedPortrait || canCompose) {
+      status.textContent = nickname + ' · Preparando retrato…';
+      try {
+        const source = savedPortrait || await composeOutfit(body, itemIds.map(id => body.items[id]));
+        const preview = new Image();
+        preview.src = source;
+        await preview.decode();
+        if (lookup !== requestID) return;
+        portrait.alt = 'Atuendo de ' + nickname;
+        portrait.src = source;
+        viewer.classList.add('has-portrait');
+        status.textContent = nickname;
+        details.open = true;
+        return;
+      } catch (e) {
+        console.log('[portrait] composición falló:', e);
+        if (lookup !== requestID) return;
+      }
     }
     var texStatus = document.createElement('p');
     texStatus.style.cssText = 'color:#6b89b2;font-size:.62rem;text-align:center;margin:6px 0 0;min-height:1em';
@@ -731,7 +752,7 @@
         var halo=markers[activeZone].children[1];
         if(halo)halo.scale.setScalar(1+Math.sin(t)*0.18);
       }
-      if(viewer.classList.contains("show-uid-portrait"))return;
+      if(viewer.classList.contains("has-portrait"))return;
       renderer.render(scene,camera);
       updateLines();
     })();
