@@ -61,6 +61,42 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
             window.rootViewController = rootViewController
         }
+
+        donateShortcutActivities()
+    }
+
+    private func donateShortcutActivities() {
+        let items: [(String, String)] = [
+            ("nyxelext.shortcut.inject", "Inyectar"),
+            ("nyxelext.shortcut.clean", "Limpiar sesión"),
+            ("nyxelext.shortcut.auto", "Automático"),
+        ]
+        for (type, title) in items {
+            let activity = NSUserActivity(activityType: type)
+            activity.title = title
+            activity.suggestedInvocationPhrase = title
+            activity.isEligibleForSearch = true
+            activity.isEligibleForPrediction = true
+            activity.persistentIdentifier = type
+            activity.becomeCurrent()
+        }
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        let actionMap: [String: NyxelAutoAction] = [
+            "nyxelext.shortcut.inject": .inject,
+            "nyxelext.shortcut.clean": .clean,
+            "nyxelext.shortcut.auto": .auto
+        ]
+        guard let action = actionMap[userActivity.activityType] else { return }
+        NyxelAutoInjectCoordinator.shared.setPending(action)
+        NyxelActivityLog.record("Siri shortcut: \(userActivity.activityType)")
+
+        if let bridge, let vc = window?.rootViewController as? ViewController,
+           !bridge.currentKey.isEmpty {
+            vc.showOperationScreen()
+            NyxelAutoInjectCoordinator.shared.executeAfterLogin(bridge: bridge, viewController: vc)
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

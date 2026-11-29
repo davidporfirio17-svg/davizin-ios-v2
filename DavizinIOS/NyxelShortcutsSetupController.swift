@@ -1,11 +1,20 @@
 import UIKit
+import Intents
+import IntentsUI
 
 final class NyxelShortcutsSetupController: UIViewController {
 
-    private let shortcuts: [(title: String, subtitle: String, icon: String)] = [
-        ("Inyectar", "Activa la configuración seleccionada", "bolt.fill"),
-        ("Limpiar sesión", "Desactiva y limpia la sesión actual", "arrow.uturn.backward"),
-        ("Automático", "Inyecta, abre el juego y limpia solo", "play.fill"),
+    struct ShortcutItem {
+        let title: String
+        let subtitle: String
+        let activityType: String
+        let icon: String
+    }
+
+    private let shortcuts: [ShortcutItem] = [
+        ShortcutItem(title: "Inyectar", subtitle: "Activa la configuración seleccionada", activityType: "nyxelext.shortcut.inject", icon: "bolt.fill"),
+        ShortcutItem(title: "Limpiar sesión", subtitle: "Desactiva y limpia la sesión actual", activityType: "nyxelext.shortcut.clean", icon: "arrow.uturn.backward"),
+        ShortcutItem(title: "Automático", subtitle: "Inyecta, abre el juego y limpia solo", activityType: "nyxelext.shortcut.auto", icon: "play.fill"),
     ]
 
     override func viewDidLoad() {
@@ -23,16 +32,16 @@ final class NyxelShortcutsSetupController: UIViewController {
         header.font = .systemFont(ofSize: 11, weight: .heavy)
         header.textColor = UIColor(red: 0.18, green: 0.71, blue: 1.0, alpha: 1.0)
         header.textAlignment = .center
-        header.setLetterSpacing(0.3)
+        header.setNyxelLetterSpacing(0.3)
 
         let title = UILabel()
-        title.text = "Tus atajos están listos"
+        title.text = "Configura tus atajos"
         title.font = .systemFont(ofSize: 22, weight: .bold)
         title.textColor = .white
         title.textAlignment = .center
 
         let desc = UILabel()
-        desc.text = "Estos atajos ya están disponibles en la app Atajos de iOS. Ábrela, busca \"Nyxel\" y agrégalos a tu pantalla de inicio."
+        desc.text = "Toca \"Agregar\" en cada atajo que quieras. Se añade a Siri y a la app Atajos con un solo toque."
         desc.font = .systemFont(ofSize: 14, weight: .regular)
         desc.textColor = UIColor.white.withAlphaComponent(0.55)
         desc.textAlignment = .center
@@ -41,36 +50,24 @@ final class NyxelShortcutsSetupController: UIViewController {
         let cardsStack = UIStackView()
         cardsStack.axis = .vertical
         cardsStack.spacing = 10
-        for shortcut in shortcuts {
-            cardsStack.addArrangedSubview(makeShortcutCard(shortcut))
+        for (index, shortcut) in shortcuts.enumerated() {
+            cardsStack.addArrangedSubview(makeShortcutCard(shortcut, tag: index))
         }
 
-        let openButton = UIButton(type: .system)
-        openButton.setImage(UIImage(systemName: "square.grid.2x2.fill"), for: .normal)
-        openButton.setTitle("  ABRIR APP ATAJOS", for: .normal)
-        openButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
-        openButton.setTitleColor(.white, for: .normal)
-        openButton.tintColor = .white
-        openButton.backgroundColor = UIColor(red: 0.18, green: 0.71, blue: 1.0, alpha: 1.0)
-        openButton.layer.cornerRadius = 14
-        openButton.layer.cornerCurve = .continuous
-        openButton.addTarget(self, action: #selector(openShortcutsApp), for: .touchUpInside)
+        let infoLabel = UILabel()
+        infoLabel.text = "Después de agregar, búscalos en la app Atajos. Mantén presionado → Agregar a pantalla de inicio."
+        infoLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        infoLabel.textColor = UIColor.white.withAlphaComponent(0.35)
+        infoLabel.textAlignment = .center
+        infoLabel.numberOfLines = 0
 
-        let stepsLabel = UILabel()
-        stepsLabel.text = "1. Toca \"Abrir app Atajos\"\n2. Busca \"Nyxel External\"\n3. Mantén presionado el atajo → Agregar a inicio"
-        stepsLabel.font = .systemFont(ofSize: 12, weight: .regular)
-        stepsLabel.textColor = UIColor.white.withAlphaComponent(0.35)
-        stepsLabel.textAlignment = .center
-        stepsLabel.numberOfLines = 0
-
-        let container = UIStackView(arrangedSubviews: [header, title, desc, cardsStack, openButton, stepsLabel])
+        let container = UIStackView(arrangedSubviews: [header, title, desc, cardsStack, infoLabel])
         container.axis = .vertical
         container.spacing = 16
         container.setCustomSpacing(6, after: header)
         container.setCustomSpacing(10, after: title)
         container.setCustomSpacing(24, after: desc)
         container.setCustomSpacing(20, after: cardsStack)
-        container.setCustomSpacing(14, after: openButton)
         container.translatesAutoresizingMaskIntoConstraints = false
 
         view.addSubview(container)
@@ -81,16 +78,13 @@ final class NyxelShortcutsSetupController: UIViewController {
             closeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
             closeButton.widthAnchor.constraint(equalToConstant: 32),
             closeButton.heightAnchor.constraint(equalToConstant: 32),
-
             container.topAnchor.constraint(equalTo: closeButton.bottomAnchor, constant: 16),
             container.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             container.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-
-            openButton.heightAnchor.constraint(equalToConstant: 50),
         ])
     }
 
-    private func makeShortcutCard(_ shortcut: (title: String, subtitle: String, icon: String)) -> UIView {
+    private func makeShortcutCard(_ shortcut: ShortcutItem, tag: Int) -> UIView {
         let card = UIView()
         card.backgroundColor = UIColor.white.withAlphaComponent(0.06)
         card.layer.cornerRadius = 14
@@ -123,11 +117,17 @@ final class NyxelShortcutsSetupController: UIViewController {
         textStack.axis = .vertical
         textStack.spacing = 2
 
-        let check = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
-        check.tintColor = UIColor(red: 0.30, green: 0.78, blue: 0.47, alpha: 1.0)
-        check.translatesAutoresizingMaskIntoConstraints = false
+        let addButton = UIButton(type: .system)
+        addButton.setTitle("Agregar", for: .normal)
+        addButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        addButton.setTitleColor(.white, for: .normal)
+        addButton.backgroundColor = UIColor(red: 0.18, green: 0.71, blue: 1.0, alpha: 1.0)
+        addButton.layer.cornerRadius = 8
+        addButton.contentEdgeInsets = UIEdgeInsets(top: 7, left: 14, bottom: 7, right: 14)
+        addButton.tag = tag
+        addButton.addTarget(self, action: #selector(addShortcutTapped(_:)), for: .touchUpInside)
 
-        let row = UIStackView(arrangedSubviews: [iconBg, textStack, check])
+        let row = UIStackView(arrangedSubviews: [iconBg, textStack, addButton])
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = 12
@@ -141,21 +141,32 @@ final class NyxelShortcutsSetupController: UIViewController {
             iconView.centerYAnchor.constraint(equalTo: iconBg.centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 18),
             iconView.heightAnchor.constraint(equalToConstant: 18),
-            check.widthAnchor.constraint(equalToConstant: 22),
-            check.heightAnchor.constraint(equalToConstant: 22),
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
             row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
             row.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
             row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
         ])
-
         return card
     }
 
-    @objc private func openShortcutsApp() {
-        if let url = URL(string: "shortcuts://") {
-            UIApplication.shared.open(url)
-        }
+    @objc private func addShortcutTapped(_ sender: UIButton) {
+        guard sender.tag < shortcuts.count else { return }
+        let item = shortcuts[sender.tag]
+        presentAddShortcut(item)
+    }
+
+    private func presentAddShortcut(_ item: ShortcutItem) {
+        let activity = NSUserActivity(activityType: item.activityType)
+        activity.title = item.title
+        activity.suggestedInvocationPhrase = item.title
+        activity.isEligibleForSearch = true
+        activity.isEligibleForPrediction = true
+        activity.persistentIdentifier = item.activityType
+
+        let shortcut = INShortcut(userActivity: activity)
+        let vc = INUIAddVoiceShortcutViewController(shortcut: shortcut)
+        vc.delegate = self
+        present(vc, animated: true)
     }
 
     @objc private func closeTapped() {
@@ -163,8 +174,22 @@ final class NyxelShortcutsSetupController: UIViewController {
     }
 }
 
+extension NyxelShortcutsSetupController: INUIAddVoiceShortcutViewControllerDelegate {
+    func addVoiceShortcutViewController(_ controller: INUIAddVoiceShortcutViewController, didFinishWith voiceShortcut: INVoiceShortcut?, error: Error?) {
+        controller.dismiss(animated: true) {
+            if voiceShortcut != nil {
+                DavizinToastCenter.shared.show(title: "Atajo agregado", kind: .success)
+            }
+        }
+    }
+
+    func addVoiceShortcutViewControllerDidCancel(_ controller: INUIAddVoiceShortcutViewController) {
+        controller.dismiss(animated: true)
+    }
+}
+
 private extension UILabel {
-    func setLetterSpacing(_ spacing: CGFloat) {
+    func setNyxelLetterSpacing(_ spacing: CGFloat) {
         guard let text = self.text else { return }
         let attributed = NSMutableAttributedString(string: text)
         attributed.addAttribute(.kern, value: spacing, range: NSRange(location: 0, length: text.count))

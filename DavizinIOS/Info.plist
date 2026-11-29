@@ -84,6 +84,12 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>nyxelext.shortcut.inject</string>
+		<string>nyxelext.shortcut.clean</string>
+		<string>nyxelext.shortcut.auto</string>
+	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 			<string>freefiremax</string>
