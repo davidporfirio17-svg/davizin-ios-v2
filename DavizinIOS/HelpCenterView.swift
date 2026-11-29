@@ -1,6 +1,7 @@
 import UIKit
 
 final class HelpCenterView: UIView {
+    var onConfigureShortcuts: (() -> Void)?
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
 
@@ -61,6 +62,7 @@ final class HelpCenterView: UIView {
             title: "Compatibilidad",
             body: "La disponibilidad depende del modelo y de la versión/build de iOS o iPadOS. Nyxel muestra el dispositivo y sistema detectados en Perfil y en la pantalla iOS 27."
         ))
+        contentStack.addArrangedSubview(makeShortcutsButton())
         contentStack.addArrangedSubview(makeSettingsButton())
 
         let footer = UILabel()
@@ -256,6 +258,28 @@ final class HelpCenterView: UIView {
             stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16)
         ])
         return card
+    }
+
+    private func makeShortcutsButton() -> UIButton {
+        let button = UIButton(type: .system)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setImage(UIImage(systemName: "bolt.fill"), for: .normal)
+        button.setTitle("  CONFIGURAR ATAJOS", for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        button.setTitleColor(AppTheme.accentForeground, for: .normal)
+        button.tintColor = AppTheme.accentForeground
+        button.backgroundColor = AppTheme.readableAccent
+        button.layer.cornerRadius = 15
+        button.layer.cornerCurve = .continuous
+        button.heightAnchor.constraint(equalToConstant: 52).isActive = true
+        button.accessibilityIdentifier = "help.configureShortcuts"
+        button.accessibilityHint = "Abre la pantalla para agregar atajos rápidos a iOS."
+        button.addTarget(self, action: #selector(shortcutsTapped), for: .touchUpInside)
+        return button
+    }
+
+    @objc private func shortcutsTapped() {
+        onConfigureShortcuts?()
     }
 
     private func makeSettingsButton() -> UIButton {

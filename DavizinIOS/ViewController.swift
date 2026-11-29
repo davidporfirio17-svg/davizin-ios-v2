@@ -118,7 +118,6 @@ final class ViewController: UIViewController {
         screen.selectedMode = mode ?? selectedMode
         screen.setCleanupRecoveryMode()
         screen.onOpenGame = { [weak self] in self?.openGame(game) }
-        screen.onConfigureShortcuts = { [weak self] in self?.presentShortcutsSetup() }
         operationView = screen
         display(screen, animated: true)
         screen.applyCleanupStage(NyxelCleanupFlow.stage)
@@ -608,7 +607,6 @@ final class ViewController: UIViewController {
         screen.onOpenGame = { [weak self] in
             self?.openGame(gameToOpen)
         }
-        screen.onConfigureShortcuts = { [weak self] in self?.presentShortcutsSetup() }
         operationView = screen
         display(screen, animated: animated)
         if NyxelCleanupFlow.hasPendingWork {
@@ -718,6 +716,7 @@ final class ViewController: UIViewController {
         headerView.showsAvatarButton = false
 
         let screen = HelpCenterView()
+        screen.onConfigureShortcuts = { [weak self] in self?.presentShortcutsSetup() }
         display(screen, animated: animated)
     }
 

@@ -27,12 +27,10 @@ final class OperationView: UIView {
     private var lastWasClean = false
     private let openGameButton = DavizinButton(title: "ABRIR JUEGO")
     var onOpenGame: (() -> Void)?
-    var onConfigureShortcuts: (() -> Void)?
 
     private let statusDot = UIView()
     private let statusLabel = UILabel()
     private let statusRow = UIStackView()
-    private let shortcutsButton = UIButton(type: .system)
     private let stackView = UIStackView()
 
     // Hold-to-confirm: anillo de progreso sobre injectButton
@@ -325,20 +323,12 @@ final class OperationView: UIView {
         statusRow.addArrangedSubview(statusLabel)
         statusRow.isHidden = true
 
-        shortcutsButton.setTitle("⚡ Configurar atajos", for: .normal)
-        shortcutsButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
-        shortcutsButton.setTitleColor(AppTheme.accent, for: .normal)
-        shortcutsButton.addTarget(self, action: #selector(shortcutsTapped), for: .touchUpInside)
-
         stackView.axis = .vertical
         stackView.alignment = .fill
         stackView.spacing = 12.0
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.addArrangedSubview(titleLabel)
         stackView.addArrangedSubview(subtitleLabel)
-        stackView.addArrangedSubview(shortcutsButton)
-        stackView.setCustomSpacing(4, after: subtitleLabel)
-        stackView.setCustomSpacing(12, after: shortcutsButton)
         stackView.addArrangedSubview(checklistLabel)
         stackView.addArrangedSubview(noticeCard)
         stackView.addArrangedSubview(runButton)
@@ -583,7 +573,4 @@ final class OperationView: UIView {
         onOpenGame?()
     }
 
-    @objc private func shortcutsTapped() {
-        onConfigureShortcuts?()
-    }
 }
