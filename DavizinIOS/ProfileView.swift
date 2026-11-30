@@ -298,9 +298,9 @@ final class ProfileView: UIView {
         diagnosticsActions.distribution = .fillEqually
         diagnosticsActions.spacing = 10
         let diagnosticsSection = ProfileDisclosureSection(
-            title: "DIAGNÓSTICO",
+            title: "LOGS · DIAGNÓSTICO",
             views: [diagnosticsNote, diagnosticsLabel, diagnosticsActions],
-            expanded: false
+            expanded: true
         )
 
         let accountSection = ProfileDisclosureSection(title: "CUENTA", views: [keyRow, countryRow, statusRow, expirationRow, countRow, rankProgressLabel, deviceLabel])
@@ -320,7 +320,8 @@ final class ProfileView: UIView {
         let appearanceSection = ProfileDisclosureSection(title: "APARIENCIA", views: [themeRow, accentRow, animationsRow])
         let securitySection = ProfileDisclosureSection(title: "SEGURIDAD", views: [biometricRow])
         let audioSection = ProfileDisclosureSection(title: "AUDIO", views: [activationVoiceRow])
-        let stack = UIStackView(arrangedSubviews: [heroStack, accountSection, privacySection, appearanceSection, securitySection, audioSection, diagnosticsSection, refreshButton, logoutButton])
+        // Logs arriba, justo después de CUENTA, para que sean lo primero visible al abrir la pestaña.
+        let stack = UIStackView(arrangedSubviews: [heroStack, accountSection, diagnosticsSection, privacySection, appearanceSection, securitySection, audioSection, refreshButton, logoutButton])
         stack.axis = .vertical; stack.spacing = 15
         stack.setCustomSpacing(22, after: heroStack)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -399,7 +400,7 @@ final class ProfileView: UIView {
     @objc private func logoutTapped() { SoundService.shared.playClick(); delegate?.profileViewDidTapLogout(self) }
 
     @objc private func refreshDiagnosticsTapped() {
-        let recent = Array(NyxelActivityLog.recentEntries.prefix(40).reversed())
+        let recent = Array(NyxelActivityLog.recentEntries.prefix(80).reversed())
         diagnosticsLabel.text = recent.isEmpty
             ? "Aún no hay registros. Reproduce el error y actualiza esta sección."
             : recent.joined(separator: "\n")
