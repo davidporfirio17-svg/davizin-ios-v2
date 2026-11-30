@@ -182,6 +182,12 @@ private func requiresPairingTransportOnCurrentDevice() -> Bool {
 private let kCacheBaseURL = "https://dz.davidporfirio17.workers.dev"
 
 class InjectorService {
+    private static let kAirLiftFailedKey = "dz_airlift_failed_session"
+    private static var airLiftFailedOnce: Bool {
+        get { UserDefaults.standard.bool(forKey: kAirLiftFailedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: kAirLiftFailedKey) }
+    }
+
     static func isModeAlreadyInjected(game: DavizinGame, mode: DavizinMode) -> Bool {
         let path = destPathRel(for: game, mode: mode)
         return storedActivePaths(for: game).contains(path)
@@ -231,15 +237,146 @@ class InjectorService {
         let fullPath = container + "/" + relPath
         let parentDir = (fullPath as NSString).deletingLastPathComponent
 
-        let deviceVersion = NyxelDeviceInfo.versionTuple
-        let pairingRequired = NyxelSupportPolicy.requiresPairingTunnel(
-            major: deviceVersion.major,
-            minor: deviceVersion.minor,
-            patch: deviceVersion.patch,
-            build: NyxelSupportPolicy.currentBuild
-        )
-        // 1) Camino de IPA #731: pedir grant por bad_query al container + directorio + archivo,
-        //    y escribir con APIs normales. En iOS 26+ esto es lo que ha funcionado.
+        let pairingRequired = requiresPairingTransportOnCurrentDevice()
+
+        NyxelActivityLog.record("DIAG writeToContainer relPath=\(relPath) pairingRequired=\(pairingRequired) airLiftAvailable=\(NixelAirLiftFileChannel.isAvailable)")
+
+        // --- iOS 27+: Probe sin VPN PRIMERO, luego AirLift como fallback ---
+        if pairingRequired {
+            // ── PASO A: Probe de sandbox escape sin VPN ──
+            if !container.isEmpty {
+                NyxelActivityLog.record("DIAG iOS 27+ probe sin VPN para \(relPath) container=\(container)")
+                var probeResult = DavizinProbeContainerWriteAccess(container, bundleID)
+                let probeDetail = withUnsafePointer(to: &probeResult.detail) { ptr in
+                    String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
+                }
+                let probeDiag = String(cString: DavizinLastProbeDiagnostic())
+                NyxelActivityLog.record("DIAG probe resultado: method=\(probeResult.method) writeOK=\(probeResult.writeOK) detail=\(probeDetail)")
+                NyxelActivityLog.record("DIAG probe diagnostics: \(probeDiag)")
+
+                if probeResult.writeOK {
+                    NyxelActivityLog.record("DIAG probe EXITOSO method=\(probeResult.method) — escribiendo directo sin VPN")
+                    try? FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
+                    let url = URL(fileURLWithPath: fullPath)
+                    do {
+                        try data.write(to: url, options: [])
+                        // VERIFICACIÓN: confirmar que el archivo aterrizó
+                        if FileManager.default.fileExists(atPath: fullPath),
+                           let attrs = try? FileManager.default.attributesOfItem(atPath: fullPath),
+                           let size = attrs[.size] as? Int, size == data.count {
+                            NyxelActivityLog.record("DIAG iOS 27+ probe write VERIFIED OK bytes=\(data.count) method=\(probeResult.method)")
+                            return nil
+                        }
+                        NyxelActivityLog.record("DIAG iOS 27+ probe write returned OK but VERIFICATION FAILED — file missing or size mismatch")
+                    } catch {
+                        NyxelActivityLog.record("DIAG iOS 27+ probe write threw: \(error.localizedDescription)")
+                    }
+                    // Intento atómico como fallback
+                    do {
+                        try data.write(to: url, options: .atomic)
+                        if FileManager.default.fileExists(atPath: fullPath),
+                           let attrs = try? FileManager.default.attributesOfItem(atPath: fullPath),
+                           let size = attrs[.size] as? Int, size == data.count {
+                            NyxelActivityLog.record("DIAG iOS 27+ probe atomic write VERIFIED OK bytes=\(data.count)")
+                            return nil
+                        }
+                        NyxelActivityLog.record("DIAG iOS 27+ probe atomic write returned OK but VERIFICATION FAILED")
+                    } catch let atomicError {
+                        NyxelActivityLog.record("DIAG iOS 27+ probe write FAILED: \(atomicError.localizedDescription)")
+                    }
+                    DavizinProbeRelease(&probeResult)
+                } else {
+                    NyxelActivityLog.record("DIAG probe sin VPN FALLÓ: \(probeDetail)")
+                }
+            }
+
+            // ── PASO B: AirLift via VPN (fallback) ──
+            var airliftNote = "AirLift: no disponible"
+            if Self.airLiftFailedOnce {
+                airliftNote = "AirLift: skipped (failed previously in this session)"
+                NyxelActivityLog.record("DIAG AirLift write skipped (failed previously in this session)")
+            } else if NixelAirLiftFileChannel.isAvailable {
+                switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
+                case .success:
+                    // VERIFICACIÓN: leer el archivo de vuelta para confirmar que aterrizó
+                    if data.count < 102400 {
+                        switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
+                        case .success(let readBack):
+                            if readBack.count == data.count {
+                                NyxelActivityLog.record("DIAG AirLift write VERIFIED OK bytes=\(data.count)")
+                                return nil
+                            } else {
+                                NyxelActivityLog.record("DIAG AirLift write FALSE SUCCESS: wrote \(data.count) but read back \(readBack.count) bytes")
+                                airliftNote = "AirLift write no verificado (size \(data.count) vs \(readBack.count))"
+                            }
+                        case .failure(let readErr):
+                            NyxelActivityLog.record("DIAG AirLift write FALSE SUCCESS: read-back failed: \(readErr.message)")
+                            airliftNote = "AirLift write no verificado (\(readErr.message))"
+                        }
+                    } else {
+                        NyxelActivityLog.record("DIAG AirLift write OK (sin verificación, archivo grande \(data.count) bytes)")
+                        return nil
+                    }
+                case .failure(let error):
+                    Self.airLiftFailedOnce = true
+                    airliftNote = "AirLift fallo: \(error.message)"
+                    NyxelActivityLog.record("AirLift write fallo (\(relPath)): \(error.message); intentando bad_query fallback")
+                }
+            }
+
+            // ── PASO C: bad_query clásico + escritura directa (legacy fallback) ──
+            guard !container.isEmpty else {
+                NyxelActivityLog.record("DIAG fallback omitido: container vacio")
+                return ContainerWriteError(
+                    airliftNote: airliftNote,
+                    directError: NSError(domain: "Davizin", code: -27, userInfo: [
+                        NSLocalizedDescriptionKey: "Probe y AirLift fallaron, no hay container para fallback."
+                    ])
+                )
+            }
+            NyxelActivityLog.record("DIAG iOS 27+ bad_query legacy fallback para \(relPath)")
+            let handleRoot = DavizinGrantContainerAccess(container)
+            let handleDir = DavizinGrantContainerAccess(parentDir)
+            let handleFile = DavizinGrantContainerAccess(fullPath)
+            NyxelActivityLog.record("DIAG bad_query handles: root=\(handleRoot) dir=\(handleDir) file=\(handleFile)")
+            defer {
+                DavizinReleaseContainerGrant(handleFile)
+                DavizinReleaseContainerGrant(handleDir)
+                DavizinReleaseContainerGrant(handleRoot)
+            }
+
+            try? FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
+            let url = URL(fileURLWithPath: fullPath)
+            do {
+                try data.write(to: url, options: [])
+                if FileManager.default.fileExists(atPath: fullPath) {
+                    NyxelActivityLog.record("DIAG iOS 27+ bad_query direct write VERIFIED OK bytes=\(data.count)")
+                    return nil
+                }
+                NyxelActivityLog.record("DIAG iOS 27+ bad_query write returned OK pero archivo NO existe")
+            } catch {
+                NyxelActivityLog.record("DIAG iOS 27+ bad_query write threw: \(error.localizedDescription)")
+            }
+            do {
+                try data.write(to: url, options: .atomic)
+                if FileManager.default.fileExists(atPath: fullPath) {
+                    NyxelActivityLog.record("DIAG iOS 27+ bad_query atomic write VERIFIED OK bytes=\(data.count)")
+                    return nil
+                }
+                NyxelActivityLog.record("DIAG iOS 27+ bad_query atomic write returned OK pero archivo NO existe")
+            } catch let atomicError {
+                NyxelActivityLog.record("DIAG iOS 27+ ALL methods FAILED: \(atomicError.localizedDescription)")
+                return ContainerWriteError(airliftNote: airliftNote, directError: atomicError)
+            }
+            return ContainerWriteError(
+                airliftNote: airliftNote,
+                directError: NSError(domain: "Davizin", code: -271, userInfo: [
+                    NSLocalizedDescriptionKey: "Todos los métodos fallaron verificación (probe + AirLift + bad_query)"
+                ])
+            )
+        }
+
+        // --- iOS <= 26: intentar AirLift como optimizacion, fallback a MCM directo ---
         let handleRoot = DavizinGrantContainerAccess(container)
         let handleDir = DavizinGrantContainerAccess(parentDir)
         let handleFile = DavizinGrantContainerAccess(fullPath)
@@ -249,54 +386,28 @@ class InjectorService {
             DavizinReleaseContainerGrant(handleRoot)
         }
 
-        NyxelActivityLog.record("DIAG writeToContainer bad_query grants: root=\(handleRoot) dir=\(handleDir) file=\(handleFile) pairingRequired=\(pairingRequired)")
-
-        let url = URL(fileURLWithPath: fullPath)
-        var directWriteError: Swift.Error?
-        do {
-            try data.write(to: url, options: [])
-            NyxelActivityLog.record("DIAG writeToContainer bad_query direct write OK bytes=\(data.count)")
-            return nil
-        } catch {
-            directWriteError = error
-            NyxelActivityLog.record("DIAG writeToContainer bad_query write falló (\(error.localizedDescription)); probando atomic")
-            do {
-                try data.write(to: url, options: .atomic)
-                NyxelActivityLog.record("DIAG writeToContainer bad_query atomic write OK bytes=\(data.count)")
-                return nil
-            } catch let atomicError {
-                directWriteError = atomicError
-                NyxelActivityLog.record("DIAG writeToContainer bad_query atomic write falló: \(atomicError.localizedDescription); probando AirLift fallback")
-            }
-        }
-
-        // 2) Fallback a AirLift si hay canal de pairing.
         var airliftNote = "AirLift: sin registro de pairing guardado"
         if NixelAirLiftFileChannel.isAvailable {
             switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
-            case .success:
-                NyxelActivityLog.record("DIAG writeToContainer AirLift fallback OK bytes=\(data.count)")
-                return nil
+            case .success: return nil
             case .failure(let error):
-                airliftNote = "AirLift falló: \(error.message)"
-                NyxelActivityLog.record("AirLift write falló (\(relPath)): \(error.message)")
-                if pairingRequired {
-                    return ContainerWriteError(airliftNote: airliftNote, directError: error)
-                }
+                airliftNote = "AirLift fallo: \(error.message)"
+                NyxelActivityLog.record("AirLift write fallo (\(relPath)): \(error.message); usando metodo directo")
             }
-        } else if pairingRequired {
-            return ContainerWriteError(
-                airliftNote: "bad_query falló y AirLift no disponible",
-                directError: directWriteError ?? NSError(domain: "Davizin", code: -27, userInfo: [
-                    NSLocalizedDescriptionKey: "No se pudo escribir en el contenedor."
-                ])
-            )
         }
 
-        if let directWriteError {
-            return ContainerWriteError(airliftNote: airliftNote, directError: directWriteError)
+        let url = URL(fileURLWithPath: fullPath)
+        do {
+            try data.write(to: url, options: [])
+            return nil
+        } catch {
+            do {
+                try data.write(to: url, options: .atomic)
+                return nil
+            } catch let atomicError {
+                return ContainerWriteError(airliftNote: airliftNote, directError: atomicError)
+            }
         }
-        return nil
     }
 
     private static func readFromContainer(
@@ -308,19 +419,61 @@ class InjectorService {
         let fullPath = container + "/" + relPath
         let parentDir = (fullPath as NSString).deletingLastPathComponent
 
-        let deviceVersion = NyxelDeviceInfo.versionTuple
-        let pairingRequired = NyxelSupportPolicy.requiresPairingTunnel(
-            major: deviceVersion.major,
-            minor: deviceVersion.minor,
-            patch: deviceVersion.patch,
-            build: NyxelSupportPolicy.currentBuild
-        )
-        NyxelActivityLog.record("DIAG original read requested bundleID=\(bundleID) relativePath=\(relPath) pairingRequired=\(pairingRequired)")
+        let pairingRequired = requiresPairingTransportOnCurrentDevice()
 
-        // 1) Camino de IPA #731 que sí funcionaba en iOS 26+: pedir grant por bad_query
-        //    sobre el container, directorio y archivo, y después leer con APIs normales.
-        //    Este bloque se ejecuta tanto si pairingRequired es true como false, porque
-        //    en iOS 26.x la lectura directa con grant es lo que ha funcionado siempre.
+        NyxelActivityLog.record("DIAG readFromContainer relPath=\(relPath) pairingRequired=\(pairingRequired)")
+
+        // --- iOS 27+: bad_query + lectura directa PRIMERO, AirLift como fallback ---
+        if pairingRequired {
+            if !container.isEmpty {
+                NyxelActivityLog.record("DIAG iOS 27+ bad_query read directo para \(relPath)")
+                let handleRoot = DavizinGrantContainerAccess(container)
+                let handleDir = DavizinGrantContainerAccess(parentDir)
+                let handleFile = DavizinGrantContainerAccess(fullPath)
+                defer {
+                    DavizinReleaseContainerGrant(handleFile)
+                    DavizinReleaseContainerGrant(handleDir)
+                    DavizinReleaseContainerGrant(handleRoot)
+                }
+                let url = URL(fileURLWithPath: fullPath)
+                do {
+                    let data = try Data(contentsOf: url)
+                    NyxelActivityLog.record("DIAG iOS 27+ bad_query read OK bytes=\(data.count)")
+                    return data
+                } catch {
+                    NyxelActivityLog.record("DIAG iOS 27+ bad_query read failed: \(error.localizedDescription), trying AirLift fallback")
+                }
+            }
+
+            if NixelAirLiftFileChannel.isAvailable && !Self.airLiftFailedOnce {
+                switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
+                case .success(let data):
+                    NyxelActivityLog.record("DIAG read succeeded via AirLift fallback bytes=\(data.count)")
+                    return data
+                case .failure(let error):
+                    Self.airLiftFailedOnce = true
+                    NyxelActivityLog.record("DIAG AirLift fallback read also failed: \(error.message)")
+                }
+            } else if Self.airLiftFailedOnce {
+                NyxelActivityLog.record("DIAG AirLift read skipped (failed previously in this session)")
+            }
+
+            let detail = container.isEmpty ? "container vacio, sin bad_query ni AirLift" : "bad_query y AirLift fallaron"
+            onFailure?(detail)
+            return nil
+        }
+
+        // --- iOS <= 26: intentar AirLift, fallback a lectura directa ---
+        if NixelAirLiftFileChannel.isAvailable {
+            switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
+            case .success(let data):
+                NyxelActivityLog.record("DIAG read succeeded via AirLift bytes=\(data.count)")
+                return data
+            case .failure(let error):
+                NyxelActivityLog.record("DIAG AirLift read failed, falling back to direct: \(error.message)")
+            }
+        }
+
         let handleRoot = DavizinGrantContainerAccess(container)
         let handleDir = DavizinGrantContainerAccess(parentDir)
         let handleFile = DavizinGrantContainerAccess(fullPath)
@@ -330,37 +483,16 @@ class InjectorService {
             DavizinReleaseContainerGrant(handleRoot)
         }
 
-        NyxelActivityLog.record("DIAG bad_query grant handles: root=\(handleRoot) dir=\(handleDir) file=\(handleFile)")
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: fullPath)), !data.isEmpty {
-            NyxelActivityLog.record("DIAG bad_query read directo OK bytes=\(data.count) relPath=\(relPath)")
+        let url = URL(fileURLWithPath: fullPath)
+        do {
+            let data = try Data(contentsOf: url)
+            NyxelActivityLog.record("DIAG read succeeded via direct I/O bytes=\(data.count)")
             return data
-        } else {
-            NyxelActivityLog.record("DIAG bad_query read directo falló para \(relPath), intentando AirLift si está disponible")
-        }
-
-        // 2) Fallback a AirLift si hay canal de pairing configurado.
-        if NixelAirLiftFileChannel.isAvailable {
-            switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
-            case .success(let data):
-                NyxelActivityLog.record("DIAG AirLift fallback read OK bytes=\(data.count)")
-                return data
-            case .failure(let error):
-                NyxelActivityLog.record("DIAG AirLift fallback read failed: \(error.message)")
-                onFailure?(error.message)
-                return nil
-            }
-        }
-
-        // 3) Si pairing era obligatorio y ambos caminos fallaron, reportar.
-        if pairingRequired {
-            let detail = "bad_query falló y AirLift no disponible"
-            NyxelActivityLog.record("DIAG \(detail)")
-            onFailure?(detail)
+        } catch {
+            NyxelActivityLog.record("DIAG direct read failed relPath=\(relPath) error=\(error.localizedDescription)")
+            onFailure?(error.localizedDescription)
             return nil
         }
-
-        onFailure?("No se pudo leer el archivo original (bad_query vacío, sin AirLift)")
-        return nil
     }
 
     /// Comprueba si el bundle está instalado y accesible en el sistema verificado.
