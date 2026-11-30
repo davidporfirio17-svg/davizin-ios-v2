@@ -5,6 +5,8 @@ enum NyxelAutoAction: String {
     case inject
     case clean
     case auto
+    case openFF = "open-ff"
+    case openFFMax = "open-ffmax"
 }
 
 final class NyxelAutoInjectCoordinator {
@@ -49,6 +51,21 @@ final class NyxelAutoInjectCoordinator {
             runAutoClean(bridge: bridge, viewController: viewController)
         case .auto:
             runAutoFull(bridge: bridge, viewController: viewController)
+        case .openFF:
+            runOpenGame(.freeFire, viewController: viewController)
+        case .openFFMax:
+            runOpenGame(.freeFireMax, viewController: viewController)
+        }
+    }
+
+    // MARK: - Open game (shortcut-only, sin inyección)
+
+    private func runOpenGame(_ game: DavizinGame, viewController: ViewController) {
+        NyxelActivityLog.record("Shortcut: abrir juego directamente — \(game.rawValue)")
+        viewController.setOperationProgress("Abriendo \(game.rawValue)...")
+        DispatchQueue.main.async { [weak self] in
+            Self.openGame(game, from: viewController)
+            self?.isRunning = false
         }
     }
 

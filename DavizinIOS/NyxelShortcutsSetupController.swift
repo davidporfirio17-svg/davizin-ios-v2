@@ -58,6 +58,8 @@ final class NyxelShortcutsSetupController: UIViewController {
             ("Inyectar", "nyxelext://inject", "bolt.fill"),
             ("Limpiar", "nyxelext://clean", "arrow.uturn.backward"),
             ("Automático", "nyxelext://auto", "play.fill"),
+            ("Abrir Free Fire", "nyxelext://open-ff", "flame.fill"),
+            ("Abrir Free Fire MAX", "nyxelext://open-ffmax", "flame.circle.fill"),
         ]
         for (i, item) in urls.enumerated() {
             urlCards.addArrangedSubview(makeURLCard(title: item.0, url: item.1, icon: item.2, tag: i))
@@ -201,12 +203,31 @@ final class NyxelShortcutsSetupController: UIViewController {
             action: #selector(autoTapped)
         )
 
+        let openFFButton = makeGlassButton(
+            icon: "flame.fill",
+            title: "Free Fire",
+            subtitle: "Abrir juego",
+            action: #selector(openFFTapped)
+        )
+
+        let openFFMaxButton = makeGlassButton(
+            icon: "flame.circle.fill",
+            title: "Free Fire MAX",
+            subtitle: "Abrir juego",
+            action: #selector(openFFMaxTapped)
+        )
+
         let topRow = UIStackView(arrangedSubviews: [injectButton, cleanButton])
         topRow.axis = .horizontal
         topRow.spacing = 10
         topRow.distribution = .fillEqually
 
-        let stack = UIStackView(arrangedSubviews: [topRow, autoButton])
+        let openRow = UIStackView(arrangedSubviews: [openFFButton, openFFMaxButton])
+        openRow.axis = .horizontal
+        openRow.spacing = 10
+        openRow.distribution = .fillEqually
+
+        let stack = UIStackView(arrangedSubviews: [topRow, autoButton, openRow])
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -300,6 +321,18 @@ final class NyxelShortcutsSetupController: UIViewController {
     @objc private func autoTapped() {
         dismiss(animated: true) {
             self.triggerAction(.auto)
+        }
+    }
+
+    @objc private func openFFTapped() {
+        dismiss(animated: true) {
+            self.triggerAction(.openFF)
+        }
+    }
+
+    @objc private func openFFMaxTapped() {
+        dismiss(animated: true) {
+            self.triggerAction(.openFFMax)
         }
     }
 
@@ -400,7 +433,7 @@ final class NyxelShortcutsSetupController: UIViewController {
         return card
     }
 
-    private let urlSchemes = ["nyxelext://inject", "nyxelext://clean", "nyxelext://auto"]
+    private let urlSchemes = ["nyxelext://inject", "nyxelext://clean", "nyxelext://auto", "nyxelext://open-ff", "nyxelext://open-ffmax"]
 
     @objc private func copyURLTapped(_ sender: UIButton) {
         guard sender.tag < urlSchemes.count else { return }
