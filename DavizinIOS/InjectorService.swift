@@ -188,6 +188,45 @@ class InjectorService {
         set { UserDefaults.standard.set(newValue, forKey: kAirLiftFailedKey) }
     }
 
+    // Cache del container path para que inyecciones sucesivas no esperen MCM/Discovery.
+    private static func cachedContainerPath(for bundleID: String) -> String? {
+        guard let path = UserDefaults.standard.string(forKey: "dz_cached_container_" + bundleID),
+              !path.isEmpty,
+              FileManager.default.fileExists(atPath: path) else { return nil }
+        return path
+    }
+    private static func cacheContainerPath(_ path: String, for bundleID: String) {
+        UserDefaults.standard.set(path, forKey: "dz_cached_container_" + bundleID)
+    }
+
+    // Último recurso: pedir el container por AirLift InstProxy (requiere pairing guardado).
+    private static func resolveContainerViaAirLift(bundleID: String) -> String? {
+        guard let record = NixelPairingRecordStore.shared.load(deviceID: "2424") else { return nil }
+        let pairingURL = FileManager.default.temporaryDirectory.appendingPathComponent("nyxel-container-resolve-\(UUID().uuidString).plist")
+        do {
+            try record.write(to: pairingURL, options: .atomic)
+            defer { try? FileManager.default.removeItem(at: pairingURL) }
+            var containerPointer: UnsafeMutablePointer<CChar>?
+            var errorPointer: UnsafeMutablePointer<CChar>?
+            let code = pairingURL.path.withCString { pairing in
+                bundleID.withCString { bundle in
+                    al_find_app_container(pairing, bundle, { _, _ in }, nil, &containerPointer, &errorPointer)
+                }
+            }
+            defer {
+                if let containerPointer { al_string_free(containerPointer) }
+                if let errorPointer { al_string_free(errorPointer) }
+            }
+            guard code == 0, let containerPointer else { return nil }
+            let path = String(cString: containerPointer)
+            guard path.hasPrefix("/var/mobile/Containers/Data/Application/") ||
+                  path.hasPrefix("/private/var/mobile/Containers/Data/Application/") else { return nil }
+            return path
+        } catch {
+            return nil
+        }
+    }
+
     static func isModeAlreadyInjected(game: DavizinGame, mode: DavizinMode) -> Bool {
         let path = destPathRel(for: game, mode: mode)
         return storedActivePaths(for: game).contains(path)
@@ -637,9 +676,38 @@ class InjectorService {
         sendErrorNotification("Conectando", "Acceso al juego")
 
         var mcmErr: String?
+        var resolvedContainer: String?
+
+        if requiresPairingTransportOnCurrentDevice() {
+            // iOS 27+: cache → Discovery (rápido) → MCM corto 3s → AirLift InstProxy
+            if let cached = Self.cachedContainerPath(for: bundleID) {
+                resolvedContainer = cached
+                NyxelActivityLog.record("DIAG container from cache: \(cached)")
+            }
+            if resolvedContainer == nil, let discovered = DavizinDiscoverContainerPath(bundleID) {
+                resolvedContainer = discovered
+                Self.cacheContainerPath(discovered, for: bundleID)
+                NyxelActivityLog.record("DIAG container via Discovery (fast): \(discovered)")
+            }
+            if resolvedContainer == nil,
+               let short = Self.getContainerPathWithTimeout(bundleID: bundleID, timeout: 3, error: &mcmErr) {
+                resolvedContainer = short
+                Self.cacheContainerPath(short, for: bundleID)
+                NyxelActivityLog.record("DIAG container via MCM (3s): \(short)")
+            }
+            if resolvedContainer == nil, let airLiftContainer = Self.resolveContainerViaAirLift(bundleID: bundleID) {
+                resolvedContainer = airLiftContainer
+                Self.cacheContainerPath(airLiftContainer, for: bundleID)
+                NyxelActivityLog.record("DIAG container via AirLift InstProxy: \(airLiftContainer)")
+            }
+        } else {
+            // iOS <= 26: MCM con timeout normal
+            resolvedContainer = Self.getContainerPathWithTimeout(bundleID: bundleID, timeout: 25, error: &mcmErr)
+        }
+
         let container: String
-        if let mcmContainer = Self.getContainerPathWithTimeout(bundleID: bundleID, timeout: 25, error: &mcmErr) {
-            container = mcmContainer
+        if let c = resolvedContainer {
+            container = c
             sendErrorNotification("OK", "Acceso al juego establecido")
         } else if requiresPairingTransportOnCurrentDevice() && NixelAirLiftFileChannel.isAvailable {
             container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
@@ -652,12 +720,29 @@ class InjectorService {
             return InjectorResult(success: false, message: "No se encontró el contenedor del juego. Verifica que esté instalado.")
         }
 
+        // Red en paralelo: refresh del destino + descarga del recurso son independientes.
         sendErrorNotification("Sincronizando", "Configuración remota")
-        Self.refreshDestinationFileName(for: game, key: key, hwid: hwid)
+        NyxelActivityLog.record("DIAG PASO 5+6 red en paralelo (refresh + download)...")
+        let netGroup = DispatchGroup()
+        var downloadedData: Data?
+
+        netGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            Self.refreshDestinationFileName(for: game, key: key, hwid: hwid)
+            netGroup.leave()
+        }
+
+        netGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            downloadedData = Self.downloadResource(for: mode, game: game, key: key, hwid: hwid)
+            netGroup.leave()
+        }
+
+        netGroup.wait()
         sendErrorNotification("OK", "Configuración sincronizada")
 
         sendErrorNotification("Descargando", "Configuración del modo")
-        guard let finalData = downloadResource(for: mode, game: game, key: key, hwid: hwid) else {
+        guard let finalData = downloadedData else {
             sendErrorNotification("Error", "Descarga fallida")
             return InjectorResult(success: false, message: "No se pudo descargar la configuración del servidor.")
         }
