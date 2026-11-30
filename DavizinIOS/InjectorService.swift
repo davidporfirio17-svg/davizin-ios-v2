@@ -603,11 +603,14 @@ class InjectorService {
             NyxelActivityLog.record("Respaldo de seguridad guardado (\(original.count) bytes)")
         } else if requiresPairingTransportOnCurrentDevice() {
             sendErrorNotification("Error", "Lectura de original fallida")
+            NyxelActivityLog.record("DIAG lectura original fallida — juego=\(gameLabel) bundleID=\(bundleID) relPath=\(activeRel) destExists=\(fm.fileExists(atPath: destPath)) backupExists=\(fm.fileExists(atPath: backupURL.path)) container=\(container) motivo=\(originalReadFailure ?? "sin detalle") pairingTransport=true")
             return InjectorResult(success: false, message: "No se pudo leer el archivo original. Revisa la conexión y vuelve a intentar.")
         } else if !fm.fileExists(atPath: destPath) {
             originalWasMissing = true
+            NyxelActivityLog.record("DIAG original ausente, se permitirá primera inyección — juego=\(gameLabel) relPath=\(activeRel)")
         } else {
             sendErrorNotification("Error", "Original no legible")
+            NyxelActivityLog.record("DIAG original no legible — juego=\(gameLabel) bundleID=\(bundleID) relPath=\(activeRel) destExists=true motivo=\(originalReadFailure ?? "sin detalle") pairingTransport=false")
             return InjectorResult(success: false, message: "No se pudo leer el archivo original del juego.")
         }
         sendErrorNotification("OK", "Respaldo verificado")

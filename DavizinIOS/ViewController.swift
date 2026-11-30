@@ -387,6 +387,9 @@ final class ViewController: UIViewController {
         bottomNavView.onExtras = { [weak self] in
             self?.showExtras(animated: true)
         }
+        bottomNavView.onProfile = { [weak self] in
+            self?.showProfile(animated: true)
+        }
         view.addSubview(bottomNavView)
         let bottomNavHeight = bottomNavView.heightAnchor.constraint(equalToConstant: 0)
         bottomNavHeightConstraint = bottomNavHeight
