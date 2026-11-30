@@ -182,6 +182,8 @@ final class DavizinBridge {
     }
 
     private func performInjection(game: DavizinGame, mode: DavizinMode, key: String, hwid: String) {
+        let gameLabel = game == .freeFireMax ? "FF Max" : "FF Normal"
+        NyxelActivityLog.record("Bridge: performInjection — juego=\(gameLabel) modo=\(mode.id) instalado=\(NyxelInstalledGames.isInstalled(for: game))")
         let device = NyxelDeviceInfo.versionTuple
         let pairingRequired = NyxelSupportPolicy.requiresPairingTunnel(
             major: device.major, minor: device.minor,

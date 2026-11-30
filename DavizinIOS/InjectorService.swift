@@ -434,7 +434,8 @@ class InjectorService {
 		defer { NyxelActivityLog.record("inject() completó (defer)") }
 
 		DavizinMCMResetDiagnostic()
-		NyxelActivityLog.record("inject() iniciando")
+		let gameLabel = game == .freeFireMax ? "FF Max" : "FF Normal"
+		NyxelActivityLog.record("inject() iniciando — juego=\(gameLabel) modo=\(mode.id) build=\(KeyValidator.getAppBuild())")
 
 		do {
 			sendErrorNotification("Verificando", "Sistema")
