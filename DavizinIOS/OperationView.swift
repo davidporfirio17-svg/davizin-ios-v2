@@ -154,7 +154,14 @@ final class OperationView: UIView {
             statusLabel.textColor = AppTheme.success
             statusLabel.isHidden = false
             statusRow.isHidden = false
-            if message.lowercased().contains("inyectado") {
+            // Mensaje del inyector es "¡<modo> aplicado! ..."; mensajes de limpieza
+            // dicen "sesión limpia"/"ya está limpio". Detectamos éxito de inyección
+            // por cualquiera de las palabras que usa el inyector.
+            let lower = message.lowercased()
+            let isInjectionSuccess = lower.contains("inyectado")
+                || lower.contains("aplicado")
+                || lower.contains("aplicada")
+            if isInjectionSuccess {
                 successCard.isHidden = false
                 showSuccessPulse()
                 HapticsService.success()
