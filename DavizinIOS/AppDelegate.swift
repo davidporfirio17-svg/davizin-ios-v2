@@ -37,6 +37,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         nx_deny_attach()
+        NyxelRuntimeGuard.runChecks()
         // Initialize Nyxel logging and system detection
         _ = retainGrappaTokenSymbol(0, 0, 0, nil, 0, nil, nil, 0)
         UNUserNotificationCenter.current().delegate = self

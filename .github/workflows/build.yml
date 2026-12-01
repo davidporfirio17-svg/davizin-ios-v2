@@ -125,8 +125,8 @@ jobs:
             puts "Added NyxelItemCatalog.swift"
           end
 
-          # Add NyxelStringShield.swift + NyxelCertPinning.swift (restaurados desde main)
-          ["NyxelStringShield.swift", "NyxelCertPinning.swift"].each do |fname|
+          # Add NyxelStringShield.swift + NyxelCertPinning.swift + NyxelRuntimeGuard.swift
+          ["NyxelStringShield.swift", "NyxelCertPinning.swift", "NyxelRuntimeGuard.swift"].each do |fname|
             ref = davizin_group.files.find { |f| f.path.end_with?(fname) }
             if ref.nil?
               ref = davizin_group.new_file(fname)
