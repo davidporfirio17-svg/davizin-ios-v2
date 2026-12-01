@@ -2,8 +2,8 @@ import UIKit
 
 // MARK: - NoticeViewController — aviso publicado desde el Worker, antes del login.
 // Solo se muestra si hay un aviso activo. El fetch real va contra un endpoint
-// publico (sin key) de tu Worker, ej: GET https://dz.davidporfirio17.workers.dev/notice
-// que responde { "hasNotice": bool, "title": string, "message": string }.
+// publico (sin key) del Worker (host/path se arman en runtime desde el shield).
+// Responde { "hasNotice": bool, "title": string, "message": string }.
 
 struct RemoteNotice {
     let title: String
@@ -14,8 +14,9 @@ enum NoticeService {
     /// Reemplazar con una llamada real a tu Worker. Por ahora regresa nil
     /// (sin aviso) para que el flujo entre directo al login por default.
     static func fetchActiveNotice(completion: @escaping (RemoteNotice?) -> Void) {
-        // Ejemplo real:
-        // URLSession.shared.dataTask(with: URL(string: "https://dz.davidporfirio17.workers.dev/notice")!) { data, _, _ in
+        // Ejemplo real (host/path en runtime desde el shield):
+        // let url = NyxelStringShield.workerURL(NyxelStringShield.workerHostDZ, path: NyxelStringShield.pathNotice)
+        // URLSession.shared.dataTask(with: url) { data, _, _ in
         //     guard let data = data,
         //           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
         //           json["hasNotice"] as? Bool == true else { completion(nil); return }

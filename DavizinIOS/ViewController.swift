@@ -1035,7 +1035,7 @@ final class ViewController: UIViewController {
             completion(nil)
             return
         }
-        guard let url = URL(string: "https://raw.githubusercontent.com/davidporfirio17-svg/nyxel-ff-assets/main/\(clean)") else {
+        guard let url = NyxelStringShield.assetsURL(clean) else {
             completion(nil)
             return
         }

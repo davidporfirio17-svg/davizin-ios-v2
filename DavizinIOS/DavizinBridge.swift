@@ -412,7 +412,7 @@ final class DavizinBridge {
     }
 
     private func consumeOneTimeMode(mode: DavizinMode, key: String, hwid: String, result: InjectorResult) {
-        guard let url = URL(string: "https://dz.davidporfirio17.workers.dev/consume-mode") else {
+        guard let url = NyxelStringShield.workerURL(NyxelStringShield.workerHostDZ, path: NyxelStringShield.pathConsumeMode) else {
             operationInFlight = false
             vc?.setOperationState(.failed("NYX-002 — No se pudo confirmar la operación con el Worker."))
             return
