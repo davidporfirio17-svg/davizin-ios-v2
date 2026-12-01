@@ -579,7 +579,15 @@ final class DavizinBridge {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let self = self else { return }
                 let result: InjectorResult
-                if let mode {
+                // Si hay más de un modo activo (combo 2 en 1 zona+holograma, o
+                // inyecciones encadenadas), limpiar TODO — no solo el último.
+                // Antes esto dejaba la zona aplicada cuando el usuario limpiaba
+                // tras un combo.
+                let activeCount = InjectorService.activeInjectionCount(for: game)
+                if activeCount > 1 {
+                    NyxelActivityLog.record("Clean: \(activeCount) modos activos, limpiando TODOS (combo 2en1 detectado)")
+                    result = InjectorService.uninject(game: game)
+                } else if let mode {
                     result = InjectorService.uninjectMode(game: game, mode: mode)
                 } else {
                     result = InjectorService.uninject(game: game)
