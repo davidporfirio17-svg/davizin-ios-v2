@@ -64,7 +64,16 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
     }
 
     func setHolos(_ holos: [DavizinMode]) {
-        pendingHolos = holos.map { ["id": $0.id, "name": $0.displayName] }
+        pendingHolos = holos.map { h -> [String: Any] in
+            var entry: [String: Any] = ["id": h.id, "name": h.displayName]
+            // Si el Worker dz-holograma mandó una URL para este holo, la
+            // paso al JS para que la cargue directo con <img src="...">. Así
+            // agregas hologramas nuevos sin tocar la IPA.
+            if let url = h.imageUrl, !url.isEmpty {
+                entry["image"] = url
+            }
+            return entry
+        }
         if loaded { pushHolos() }
     }
 

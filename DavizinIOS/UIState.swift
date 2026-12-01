@@ -64,6 +64,11 @@ struct DavizinMode: Hashable, Codable, Identifiable {
     /// afectaba ambos juegos a la vez.
     let enabledFreeFire: Bool
     let enabledFreeFireMax: Bool
+    /// URL opcional de la imagen del holograma. Sirve el Worker dz-holograma
+    /// (secundario), conectado a dz. Si está presente, la tarjeta del holo
+    /// la carga desde HTTPS en caliente, sin necesidad de rebuild de la IPA.
+    /// Si está nil, la IPA cae al archivo bundleado `holo_<id>.png` como antes.
+    let imageUrl: String?
 
     var rawValue: String { id }
     var displayName: String { label }
@@ -76,11 +81,11 @@ struct DavizinMode: Hashable, Codable, Identifiable {
         }
     }
 
-    init(id: String, label: String, enabled: Bool, noticeTitle: String = "", noticeBody: String = "", noticeLevel: String = "yellow", noticeEnabled: Bool = true, accessTier: String = "basic", pathMax: String? = nil, pathNormal: String? = nil, oneTime: Bool = false, consumed: Bool = false, enabledFreeFire: Bool = true, enabledFreeFireMax: Bool = true) {
-        self.id = id; self.label = label; self.enabled = enabled; self.noticeTitle = noticeTitle; self.noticeBody = noticeBody; self.noticeLevel = noticeLevel; self.noticeEnabled = noticeEnabled; self.accessTier = accessTier; self.pathMax = pathMax; self.pathNormal = pathNormal; self.oneTime = oneTime; self.consumed = consumed; self.enabledFreeFire = enabledFreeFire; self.enabledFreeFireMax = enabledFreeFireMax
+    init(id: String, label: String, enabled: Bool, noticeTitle: String = "", noticeBody: String = "", noticeLevel: String = "yellow", noticeEnabled: Bool = true, accessTier: String = "basic", pathMax: String? = nil, pathNormal: String? = nil, oneTime: Bool = false, consumed: Bool = false, enabledFreeFire: Bool = true, enabledFreeFireMax: Bool = true, imageUrl: String? = nil) {
+        self.id = id; self.label = label; self.enabled = enabled; self.noticeTitle = noticeTitle; self.noticeBody = noticeBody; self.noticeLevel = noticeLevel; self.noticeEnabled = noticeEnabled; self.accessTier = accessTier; self.pathMax = pathMax; self.pathNormal = pathNormal; self.oneTime = oneTime; self.consumed = consumed; self.enabledFreeFire = enabledFreeFire; self.enabledFreeFireMax = enabledFreeFireMax; self.imageUrl = imageUrl
     }
 
-    private enum CodingKeys: String, CodingKey { case id, label, enabled, noticeTitle, noticeBody, noticeLevel, noticeEnabled, accessTier, pathMax, pathNormal, oneTime, consumed, enabledFreeFire = "enabledNormal", enabledFreeFireMax = "enabledMax" }
+    private enum CodingKeys: String, CodingKey { case id, label, enabled, noticeTitle, noticeBody, noticeLevel, noticeEnabled, accessTier, pathMax, pathNormal, oneTime, consumed, enabledFreeFire = "enabledNormal", enabledFreeFireMax = "enabledMax", imageUrl }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -99,6 +104,14 @@ struct DavizinMode: Hashable, Codable, Identifiable {
         // se comportan como el "enabled" global de antes (compatibilidad).
         enabledFreeFire = try c.decodeIfPresent(Bool.self, forKey: .enabledFreeFire) ?? enabled
         enabledFreeFireMax = try c.decodeIfPresent(Bool.self, forKey: .enabledFreeFireMax) ?? enabled
+        // Nuevo: URL opcional de la imagen del holograma (servida por dz-holograma).
+        // Si no viene o viene vacía, se trata como nil y la IPA cae al bundle local.
+        if let s = try c.decodeIfPresent(String.self, forKey: .imageUrl)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !s.isEmpty, s.hasPrefix("http://") || s.hasPrefix("https://") {
+            imageUrl = s
+        } else {
+            imageUrl = nil
+        }
     }
 }
 

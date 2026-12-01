@@ -618,9 +618,14 @@
       var thumb=document.createElement('div');thumb.className='holo-thumb';
       if(h.none){
         thumb.innerHTML='<span class="holo-x">✕</span>';
+      } else if(h.image){
+        // URL remota directa (Worker dz-holograma). Se carga en caliente
+        // sin necesidad de rebuild de la IPA. WebKit ya cachea las imágenes
+        // HTTPS, así que a partir del 2do login es instantáneo.
+        thumb.innerHTML='<img src="'+esc(h.image)+'" loading="eager" decoding="async" alt="" onload="this.style.display=\'block\';this.nextElementSibling&&(this.nextElementSibling.style.display=\'none\');"><span class="holo-icon">◇</span>';
       } else {
-        // Imagen que llenará toda la tarjeta cuando Swift mande el dataURL.
-        // Mientras llega, mostramos el rombo tenue como placeholder.
+        // Sin URL remota — esperamos que Swift mande dataURL desde bundle
+        // vía NYXEL_setHoloImage. Mientras llega, placeholder rombo.
         thumb.innerHTML='<img style="display:none" alt=""><span class="holo-icon">◇</span>';
       }
       var lbl=document.createElement('span');lbl.className='holo-label';lbl.textContent=h.name;
@@ -671,7 +676,17 @@
   window.NYXEL_setHolos=function(arr){
     if(!arr||!arr.length){HOLOS=[];selectedHolo='';buildHolos();return;}
     HOLOS=[{id:'',name:'SIN HOLO',none:true}];
-    for(var i=0;i<arr.length;i++){HOLOS.push({id:arr[i].id,name:arr[i].name||arr[i].id});}
+    for(var i=0;i<arr.length;i++){
+      // 'image' lo manda Swift cuando el Worker dz-holograma incluye una URL
+      // HTTPS para ese holo. Si está, lo usamos directo (sin esperar al
+      // NYXEL_setHoloImage con base64). Si no, el placeholder rombo se queda
+      // hasta que Swift mande la imagen desde bundle.
+      HOLOS.push({
+        id:arr[i].id,
+        name:arr[i].name||arr[i].id,
+        image:arr[i].image||''
+      });
+    }
     selectedHolo='';
     buildHolos();
   };
