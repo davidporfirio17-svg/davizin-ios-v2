@@ -121,6 +121,49 @@
   .frow.sel .tagdot{background:var(--mark);box-shadow:0 0 8px var(--mark-glow);transform:scale(1.4)}
   .note{text-align:center;color:var(--ink-3);font-size:.68rem;margin-top:4px}
 
+  /* Picker de zonas — grid 2×2 de cards grandes y legibles. */
+  .zone-picker{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin:4px 0 8px}
+  .zone-card{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:6px;padding:14px 10px;border-radius:16px;cursor:pointer;color:var(--ink);
+    background:linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
+    -webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
+    border:1px solid rgba(255,255,255,.09);transition:border-color .18s,background .2s,transform .08s}
+  .zone-card:active{transform:scale(.985)}
+  .zone-card .zglyph{font-size:1.55rem;color:var(--accent);line-height:1}
+  .zone-card .zname{font-size:.78rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;color:var(--ink)}
+  .zone-card.sel{border-color:var(--mark);background:linear-gradient(160deg, rgba(255,42,58,.12), rgba(255,42,58,.03))}
+  .zone-card.sel .zglyph{color:var(--mark)}
+  .zone-card.sel .zname{color:#ffeef0}
+
+  /* Fila de antena — toggle estilo iOS. */
+  .antena-row{display:flex;align-items:center;justify-content:space-between;
+    padding:10px 14px;margin-bottom:8px;border-radius:12px;
+    background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07)}
+  .ant-label{font-size:.82rem;font-weight:600;color:var(--ink);letter-spacing:.01em}
+  .toggle{position:relative;display:inline-block;width:46px;height:28px}
+  .toggle input{opacity:0;width:0;height:0}
+  .toggle-slider{position:absolute;cursor:pointer;inset:0;background:rgba(255,255,255,.14);
+    border-radius:28px;transition:background .18s}
+  .toggle-slider:before{content:'';position:absolute;height:22px;width:22px;left:3px;bottom:3px;
+    background:#fff;border-radius:50%;transition:transform .18s;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  .toggle input:checked + .toggle-slider{background:var(--accent)}
+  .toggle input:checked + .toggle-slider:before{transform:translateX(18px)}
+
+  /* Preview del modo actual seleccionado. */
+  .current-pick{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:11px 14px;margin-bottom:6px;border-radius:12px;
+    background:rgba(47,182,255,.08);border:1px solid rgba(47,182,255,.22)}
+  .cp-label{font-size:.6rem;font-weight:800;letter-spacing:.2em;color:var(--ink-3)}
+  .current-pick b{font-size:.92rem;font-weight:700;color:var(--ink)}
+
+  /* Botón 'Ver lista completa' + lista colapsada. */
+  .list-toggle{width:100%;display:block;background:transparent;border:0;color:var(--ink-3);
+    font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    padding:10px 4px 6px;cursor:pointer}
+  .list-toggle:hover{color:var(--ink)}
+  .list-collapsed{display:none}
+  .list-expanded{display:block}
+
   .actpanel{margin-top:16px;padding:16px;border-radius:22px;position:relative;overflow:hidden;
     background:linear-gradient(158deg, rgba(255,255,255,.13), rgba(255,255,255,.03));
     -webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8);
@@ -258,8 +301,22 @@
 
   <div class="functions">
     <div class="fh"><span class="lbl"><span class="bar"></span>Opciones</span><span class="count" id="count"></span></div>
-    <div id="list"></div>
-    <div class="note">Toca una zona arriba (o una opción abajo) y mantén presionado para preparar el entorno.</div>
+
+    <!-- Picker limpio: elige zona y marca antena si quieres. Eso ya es el modo. -->
+    <div id="zonePicker" class="zone-picker"></div>
+    <div id="antenaRow" class="antena-row" hidden>
+      <span class="ant-label">Con antena</span>
+      <label class="toggle"><input type="checkbox" id="antenaToggle"><span class="toggle-slider"></span></label>
+    </div>
+    <div id="currentPick" class="current-pick" hidden>
+      <span class="cp-label">MODO</span>
+      <b id="currentModeName">—</b>
+    </div>
+
+    <!-- Lista completa colapsable (fallback para modos que no caen en zona + antena). -->
+    <button id="listToggle" class="list-toggle" type="button">Ver lista completa</button>
+    <div id="list" class="list-collapsed"></div>
+    <div class="note">Toca una zona (o una opción) y mantén presionado para preparar el entorno.</div>
   </div>
 
   <div id="activate" class="actpanel" hidden>
@@ -639,7 +696,134 @@
     });
     document.getElementById('count').textContent=items.length+' disponibles';
     selectedIdx=-1;document.getElementById('activate').hidden=true;
+    renderZonePicker();
   }
+
+  // ---------------------------------------------------------------
+  // Picker de zonas (grid 2×2) + toggle de antena.
+  // La idea es que el usuario elija 'zona' y marque 'antena' en
+  // lugar de ver los 9 modos listados. Así una Zona+Antena define
+  // exactamente un modo, y llamamos a selectOpt con el índice real.
+  // ---------------------------------------------------------------
+  var pickerState = { zone: null, antena: false };
+  var ZONES = [
+    { id:'head',   label:'Head',   glyph:'◎' },
+    { id:'pecho',  label:'Pecho',  glyph:'✚' },
+    { id:'cuello', label:'Cuello', glyph:'◉' },
+    { id:'drag',   label:'Drag',   glyph:'⇆' }
+  ];
+
+  function findModeIdx(zone, antena){
+    for(var i=0;i<currentItems.length;i++){
+      var m=currentItems[i];
+      if(m.zone!==zone) continue;
+      if(hasAntena(m.name) === antena) return i;
+    }
+    return -1;
+  }
+
+  function zoneHasAnyVariant(zone){
+    for(var i=0;i<currentItems.length;i++){ if(currentItems[i].zone===zone) return true; }
+    return false;
+  }
+  function zoneHasAntena(zone){
+    for(var i=0;i<currentItems.length;i++){
+      if(currentItems[i].zone===zone && hasAntena(currentItems[i].name)) return true;
+    }
+    return false;
+  }
+  function zoneHasBase(zone){
+    for(var i=0;i<currentItems.length;i++){
+      if(currentItems[i].zone===zone && !hasAntena(currentItems[i].name)) return true;
+    }
+    return false;
+  }
+
+  function renderZonePicker(){
+    var pick = document.getElementById('zonePicker');
+    var curr = document.getElementById('currentPick');
+    var antRow = document.getElementById('antenaRow');
+    if(!pick) return;
+    pick.innerHTML='';
+    var available = ZONES.filter(function(z){ return zoneHasAnyVariant(z.id); });
+    if(!available.length){ curr.hidden=true; antRow.hidden=true; return; }
+    available.forEach(function(z){
+      var card = document.createElement('div');
+      card.className = 'zone-card';
+      card.dataset.zone = z.id;
+      card.innerHTML = '<span class="zglyph">'+z.glyph+'</span><span class="zname">'+esc(z.label)+'</span>';
+      card.onclick = function(){ pickZone(z.id); };
+      pick.appendChild(card);
+    });
+    // Restablecer selección si el modo seleccionado sigue existiendo.
+    if(pickerState.zone && !zoneHasAnyVariant(pickerState.zone)){
+      pickerState.zone = null; pickerState.antena = false;
+    }
+    refreshPickerUI();
+  }
+
+  function pickZone(zone){
+    pickerState.zone = zone;
+    // Si la zona elegida no tiene antena, forzar OFF.
+    if(!zoneHasAntena(zone)) pickerState.antena = false;
+    // Si solo hay versión con antena, forzar ON.
+    if(!zoneHasBase(zone) && zoneHasAntena(zone)) pickerState.antena = true;
+    nhaptic('light');
+    applyPickerSelection();
+    refreshPickerUI();
+  }
+
+  function refreshPickerUI(){
+    document.querySelectorAll('#zonePicker .zone-card').forEach(function(c){
+      c.classList.toggle('sel', c.dataset.zone === pickerState.zone);
+    });
+    var antRow = document.getElementById('antenaRow');
+    var curr   = document.getElementById('currentPick');
+    var antTog = document.getElementById('antenaToggle');
+    if(pickerState.zone){
+      // Mostrar toggle solo si existen las dos variantes para esa zona.
+      var showToggle = zoneHasBase(pickerState.zone) && zoneHasAntena(pickerState.zone);
+      antRow.hidden = !showToggle;
+      if(antTog) antTog.checked = !!pickerState.antena;
+      var idx = findModeIdx(pickerState.zone, pickerState.antena);
+      if(idx>=0){
+        curr.hidden = false;
+        document.getElementById('currentModeName').textContent = currentItems[idx].name;
+      } else {
+        curr.hidden = true;
+      }
+    } else {
+      antRow.hidden = true;
+      curr.hidden = true;
+    }
+  }
+
+  function applyPickerSelection(){
+    if(!pickerState.zone) return;
+    var idx = findModeIdx(pickerState.zone, pickerState.antena);
+    if(idx>=0) selectOpt(idx);
+  }
+
+  // Enlazar toggle de antena una sola vez.
+  (function(){
+    var antTog = document.getElementById('antenaToggle');
+    if(!antTog) return;
+    antTog.addEventListener('change', function(){
+      pickerState.antena = antTog.checked;
+      nhaptic('light');
+      applyPickerSelection();
+      refreshPickerUI();
+    });
+    var toggle = document.getElementById('listToggle');
+    var list = document.getElementById('list');
+    if(toggle && list){
+      toggle.addEventListener('click', function(){
+        var expanded = list.classList.toggle('list-expanded');
+        list.classList.toggle('list-collapsed', !expanded);
+        toggle.textContent = expanded ? 'Ocultar lista completa' : 'Ver lista completa';
+      });
+    }
+  })();
 
   window.NYXEL_setModes=function(json){
     var arr;try{arr=(typeof json==='string')?JSON.parse(json):json;}catch(e){return;}
