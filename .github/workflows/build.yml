@@ -307,7 +307,16 @@ jobs:
         TOKEN="${ASSETS_HASH:0:16}"
         /usr/libexec/PlistBuddy -c "Delete :_sys" "$APP/Info.plist" 2>/dev/null || true
         /usr/libexec/PlistBuddy -c "Add :_sys string ${TOKEN}" "$APP/Info.plist"
-        echo "Integrity token: ${TOKEN}"
+        echo "Integrity token (Assets): ${TOKEN}"
+
+        # Hash del ejecutable principal (lo que vive en disco; iOS lo mapea en memoria pero
+        # el archivo on-disk no cambia). Blindaje contra parches binarios.
+        EXEC_NAME=$(defaults read "$APP/Info.plist" CFBundleExecutable)
+        BIN_HASH=$(shasum -a 256 "$APP/${EXEC_NAME}" | cut -d' ' -f1)
+        BIN_TOKEN="${BIN_HASH:0:16}"
+        /usr/libexec/PlistBuddy -c "Delete :_bin" "$APP/Info.plist" 2>/dev/null || true
+        /usr/libexec/PlistBuddy -c "Add :_bin string ${BIN_TOKEN}" "$APP/Info.plist"
+        echo "Integrity token (Binary): ${BIN_TOKEN}"
 
         # Remove loose icon files (Assets.car has them; iOS 16+ reads from there)
         find "$APP" -maxdepth 1 -name 'AppIcon*' -delete

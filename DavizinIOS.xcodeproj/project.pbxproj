@@ -174,7 +174,7 @@
 		CFGL_E = {isa=XCConfigurationList;buildConfigurations=(CFG_ED,CFG_ER);defaultConfigurationIsVisible=0;defaultConfigurationName=Release;};
 /* XCBuildConfiguration */
 			CFG_D = {isa=XCBuildConfiguration;buildSettings={IPHONEOS_DEPLOYMENT_TARGET=16.0;SDKROOT=iphoneos;SWIFT_OPTIMIZATION_LEVEL="-Onone";};name=Debug;};
-			CFG_R = {isa=XCBuildConfiguration;buildSettings={IPHONEOS_DEPLOYMENT_TARGET=16.0;SDKROOT=iphoneos;SWIFT_OPTIMIZATION_LEVEL="-O";};name=Release;};
+			CFG_R = {isa=XCBuildConfiguration;buildSettings={IPHONEOS_DEPLOYMENT_TARGET=16.0;SDKROOT=iphoneos;SWIFT_OPTIMIZATION_LEVEL="-O";STRIP_SWIFT_SYMBOLS=YES;DEPLOYMENT_POSTPROCESSING=YES;STRIP_INSTALLED_PRODUCT=YES;COPY_PHASE_STRIP=YES;GCC_SYMBOLS_PRIVATE_EXTERN=YES;};name=Release;};
 		CFG_TD = {
 			isa=XCBuildConfiguration;
 			buildSettings={
@@ -220,6 +220,11 @@
 				SWIFT_OBJC_BRIDGING_HEADER="DavizinIOS/DavizinIOS-Bridging-Header.h";
 				SWIFT_VERSION=5.0;
 				TARGETED_DEVICE_FAMILY="1,2";
+				STRIP_SWIFT_SYMBOLS=YES;
+				DEPLOYMENT_POSTPROCESSING=YES;
+				STRIP_INSTALLED_PRODUCT=YES;
+				COPY_PHASE_STRIP=YES;
+				GCC_SYMBOLS_PRIVATE_EXTERN=YES;
 			};
 			name=Release;
 		};

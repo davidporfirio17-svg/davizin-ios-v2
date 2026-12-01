@@ -1,5 +1,22 @@
 import UIKit
 import UserNotifications
+#if canImport(Darwin)
+import Darwin
+#endif
+
+// Anti-debugger: PT_DENY_ATTACH impide que lldb/Frida se adjunten al proceso en Release.
+// Si ya hay un debugger adjunto, la llamada mata el proceso. En Debug lo saltamos para
+// seguir usando Xcode. ptrace no está declarado en el header público, así que se enlaza
+// por símbolo con dlsym — práctica estándar para esto en iOS.
+@inline(__always) private func nx_deny_attach() {
+    #if !DEBUG
+    typealias PtraceT = @convention(c) (CInt, pid_t, CInt, CInt) -> CInt
+    guard let handle = dlopen(nil, RTLD_NOW),
+          let sym = dlsym(handle, "ptrace") else { return }
+    let f = unsafeBitCast(sym, to: PtraceT.self)
+    _ = f(31 /* PT_DENY_ATTACH */, 0, 0, 0)
+    #endif
+}
 
 @_silgen_name("ALGetGrappaToken")
 private func retainGrappaTokenSymbol(
@@ -19,6 +36,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        nx_deny_attach()
         // Initialize Nyxel logging and system detection
         _ = retainGrappaTokenSymbol(0, 0, 0, nil, 0, nil, nil, 0)
         UNUserNotificationCenter.current().delegate = self
