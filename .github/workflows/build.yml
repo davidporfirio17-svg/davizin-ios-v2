@@ -153,6 +153,17 @@ jobs:
             puts "Added resource: #{res}"
           end
 
+          # Auto-detect and add any holograma images (holo_<id>.png/jpg/jpeg)
+          # colocados en DavizinIOS/. Esto deja que basta con dropear la imagen
+          # con el nombre correcto para que Xcode la empaquete.
+          Dir.glob("DavizinIOS/holo_*.{png,jpg,jpeg,PNG,JPG,JPEG}").each do |path|
+            fname = File.basename(path)
+            next if davizin_group.files.any? { |f| f.path.end_with?(fname) }
+            ref = davizin_group.new_file(fname)
+            target.resources_build_phase.add_file_reference(ref)
+            puts "Added holo asset: #{fname}"
+          end
+
           project.save
           puts "Project saved."
         RUBY

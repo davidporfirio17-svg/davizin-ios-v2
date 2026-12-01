@@ -78,7 +78,41 @@ final class Modes3DView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
     private func pushHolos() {
         guard let data = try? JSONSerialization.data(withJSONObject: pendingHolos),
               let json = String(data: data, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("window.NYXEL_setHolos && window.NYXEL_setHolos(\(json));", completionHandler: nil)
+        webView.evaluateJavaScript("window.NYXEL_setHolos && window.NYXEL_setHolos(\(json));") { [weak self] _, _ in
+            // Después de que el JS construya las tarjetas, inyectar las imágenes de cada
+            // holograma desde el bundle. Convención: archivo 'holo_<id>.png' o '.jpg'
+            // dentro del bundle principal. Si el archivo no existe, la tarjeta queda con
+            // el rombo placeholder y no se rompe nada.
+            self?.pushHoloImages()
+        }
+    }
+
+    private func pushHoloImages() {
+        for holo in pendingHolos {
+            guard let id = holo["id"] as? String, !id.isEmpty else { continue }
+            guard let dataUrl = Self.loadBundledHoloImage(id: id) else { continue }
+            // Escapar comillas simples y backslashes para incrustarlo en el JS
+            let safeId = id.replacingOccurrences(of: "\\", with: "\\\\")
+                            .replacingOccurrences(of: "'", with: "\\'")
+            let safeData = dataUrl.replacingOccurrences(of: "\\", with: "\\\\")
+                                   .replacingOccurrences(of: "'", with: "\\'")
+            let js = "window.NYXEL_setHoloImage && window.NYXEL_setHoloImage('\(safeId)','\(safeData)');"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    /// Busca una imagen del holograma en el bundle con el nombre 'holo_<id>' y las
+    /// extensiones png/jpg/jpeg, y devuelve un dataURL base64 listo para asignar a
+    /// un `<img src=...>` en el WebView. El id se usa literal (puede incluir guiones).
+    private static func loadBundledHoloImage(id: String) -> String? {
+        let exts: [(String, String)] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg")]
+        for (ext, mime) in exts {
+            if let url = Bundle.main.url(forResource: "holo_\(id)", withExtension: ext),
+               let data = try? Data(contentsOf: url) {
+                return "data:\(mime);base64,\(data.base64EncodedString())"
+            }
+        }
+        return nil
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
