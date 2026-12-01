@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import CommonCrypto
+import MachO
 
 /// Deteccion pasiva de entorno hostil. NO bloquea al usuario — un cliente
 /// legitimo con JB sigue funcionando. Solo marca `isSuspicious` y lo loguea
