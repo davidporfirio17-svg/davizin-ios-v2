@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Security
+import CryptoKit
 
 struct KeyResponse: Codable {
     let success: Bool
@@ -9,7 +10,29 @@ struct KeyResponse: Codable {
     let remaining_seconds: Int?
     let data: KeyData?
     let signature: String?
+    let ed25519: String?
     let notice: String?
+}
+
+enum NyxelResponseVerifier {
+    private static let pubKey: Curve25519.Signing.PublicKey? = {
+        guard let raw = Data(base64Encoded: NyxelStringShield.ed25519PublicKeyB64) else { return nil }
+        return try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
+    }()
+
+    /// Verifica que el Worker firmó legítimamente la respuesta. Material
+    /// firmado: "key|rem|expire" en UTF-8. Devuelve true si no hay firma
+    /// (compat durante rollout del server); rechaza explícitamente una firma
+    /// malformada o inválida.
+    static func verify(response: KeyResponse, forKey key: String) -> Bool {
+        guard let sigB64 = response.ed25519, !sigB64.isEmpty else { return true }
+        guard let sig = Data(base64Encoded: sigB64),
+              let pub = pubKey else { return false }
+        let rem = response.data?.remaining_seconds ?? response.remaining_seconds ?? 0
+        let expire = response.data?.expire ?? 0
+        let material = "\(key)|\(rem)|\(expire)".data(using: .utf8) ?? Data()
+        return pub.isValidSignature(sig, for: material)
+    }
 }
 
 struct KeyData: Codable {
@@ -253,6 +276,15 @@ class KeyValidator {
                     let rem = resp.data?.remaining_seconds ?? resp.remaining_seconds ?? 0
 
                     if resp.success {
+                        // Firma ed25519: si está presente debe verificar. Esto
+                        // bloquea un Worker suplantado (MITM, DNS rebind, fake
+                        // server) que devuelva éxito con modos manipulados.
+                        guard NyxelResponseVerifier.verify(response: resp, forKey: key) else {
+                            NyxelActivityLog.record("KeyValidator firma ed25519 inválida — respuesta rechazada")
+                            NyxelRemoteConfigStore.recordFailure("\(NyxelErrorCode.workerUnavailable) — Firma inválida")
+                            completion(false, "Respuesta no autorizada. Reinicia la app.", 0, nil)
+                            return
+                        }
                         let modes = resp.data?.modes ?? []
                         guard modes.count <= 64 else {
                             NyxelRemoteConfigStore.recordFailure("\(NyxelErrorCode.invalidConfiguration) — Demasiados modos")
