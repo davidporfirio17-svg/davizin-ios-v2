@@ -198,14 +198,15 @@
   .holo-head .lbl{display:flex;align-items:center;gap:10px;font-size:.82rem;font-weight:800;letter-spacing:.22em;color:var(--ink);text-transform:uppercase}
   .holo-head .bar{width:4px;height:17px;border-radius:2px;background:var(--accent-2);box-shadow:0 0 10px rgba(122,92,255,.5)}
   .holo-head .count{font-size:.66rem;font-weight:700;letter-spacing:.14em;color:var(--ink-3)}
-  /* Scroll horizontal con snap — cada tarjeta ocupa casi todo el ancho de la vista. */
-  .holo-scroll{display:flex;gap:16px;overflow-x:auto;padding:8px 4px 18px;
+  /* Scroll horizontal con snap — UNA tarjeta por vista completa.
+     Padding simétrico para que la tarjeta quede centrada al snap. */
+  .holo-scroll{display:flex;gap:16px;overflow-x:auto;padding:8px 2px 18px;
     scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;
-    scroll-padding-left:4px}
+    scroll-snap-stop:always}
   .holo-scroll::-webkit-scrollbar{display:none}
 
-  /* Tarjeta grande estilo RGB — la imagen del arma cubre toda la tarjeta. */
-  .holo-card{flex:0 0 auto;width:min(84vw,340px);cursor:pointer;scroll-snap-align:start;
+  /* Tarjeta grande estilo RGB — ocupa todo el ancho del scroll. */
+  .holo-card{flex:0 0 100%;width:100%;cursor:pointer;scroll-snap-align:center;
     transition:transform .22s cubic-bezier(.34,1.56,.64,1);
     will-change:transform;-webkit-tap-highlight-color:transparent;
     position:relative}
