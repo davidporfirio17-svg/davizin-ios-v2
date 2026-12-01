@@ -30,6 +30,10 @@ final class ViewController: UIViewController {
     var onLoginContinue: ((String) -> Void)?
     var onGameSelected: ((DavizinGame) -> Void)?
     var onModeSelected: ((DavizinMode) -> Void)?
+    /// Inyección "2 en 1": se pide zona + holograma a la vez. El bridge debe
+    /// aplicar la zona primero y, cuando esa escritura esté verificada, aplicar
+    /// el holograma encima sin perder la primera.
+    var onComboInject: ((DavizinMode, DavizinMode) -> Void)?
     var onOperation: ((DavizinOperationKind) -> Void)?
     var onFreeFireLookup: ((String, String) -> Void)?
     var onFreeFireAsset: ((String, @escaping (UIImage?) -> Void) -> Void)?
@@ -1115,6 +1119,7 @@ extension ViewController: GameSelectionViewDelegate {
 
 extension ViewController: Modes3DViewDelegate {
     func modes3DView(_ view: Modes3DView, didRequestInjectModeId id: String, name: String, holo: String) {
+        // Caso 1: solo holograma, sin zona
         if id.isEmpty && !holo.isEmpty {
             let holoModes = DavizinModeCatalog.holoEnabledModes(for: selectedGame)
             guard let mode = holoModes.first(where: { $0.id == holo }) else { return }
@@ -1125,10 +1130,23 @@ extension ViewController: Modes3DViewDelegate {
             }
             return
         }
-        let modes = DavizinModeCatalog.regularEnabledModes(for: selectedGame)
-        guard let mode = modes.first(where: { $0.id == id }) ?? modes.first(where: { $0.displayName == name }) else { return }
-        selectedMode = mode
-        onModeSelected?(mode)
+
+        let regular = DavizinModeCatalog.regularEnabledModes(for: selectedGame)
+        guard let zoneMode = regular.first(where: { $0.id == id })
+            ?? regular.first(where: { $0.displayName == name }) else { return }
+
+        // Caso 2: zona + holograma (inyección 2 en 1)
+        if !holo.isEmpty,
+           let holoMode = DavizinModeCatalog.holoEnabledModes(for: selectedGame).first(where: { $0.id == holo }) {
+            NyxelActivityLog.record("Combo 2en1 solicitado: zona=\(zoneMode.id) + holo=\(holoMode.id)")
+            selectedMode = zoneMode
+            onComboInject?(zoneMode, holoMode)
+            return
+        }
+
+        // Caso 3: solo zona
+        selectedMode = zoneMode
+        onModeSelected?(zoneMode)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             self?.onOperation?(.inject)
         }

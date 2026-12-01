@@ -27,7 +27,7 @@
 
   .viewer{position:relative;border-radius:30px;overflow:hidden;height:min(70vh,510px);
     background:linear-gradient(160deg, rgba(60,90,160,.16), rgba(12,20,40,.10));
-    -webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);
+    -webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);
     border:1px solid rgba(255,255,255,.14);border-top-color:rgba(255,255,255,.34);
     box-shadow:0 0 0 1px rgba(60,130,255,.05),0 30px 72px -28px rgba(20,60,200,.5),inset 0 1px 0 rgba(255,255,255,.22)}
   #stage{position:absolute;inset:0;background-size:260% auto;background-position:50% 42%;background-repeat:no-repeat;transition:opacity .45s;opacity:0}
@@ -56,10 +56,12 @@
 
   .zchip{position:absolute;z-index:5;display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:999px;cursor:pointer;
     font:inherit;font-weight:800;font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:#eaf0ff;
-    background:rgba(10,14,22,.65);border:0.5px solid rgba(160,190,255,.28);
-    -webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);
-    box-shadow:0 10px 24px -14px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.14);transition:transform .14s, border-color .22s}
-  .zchip:active{transform:scale(.94)}
+    background:rgba(10,14,22,.78);border:0.5px solid rgba(160,190,255,.28);
+    -webkit-backdrop-filter:blur(8px) saturate(1.3);backdrop-filter:blur(8px) saturate(1.3);
+    box-shadow:0 10px 24px -14px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.14);
+    transition:transform .18s cubic-bezier(.34,1.56,.64,1), border-color .22s, box-shadow .22s;
+    will-change:transform}
+  .zchip:active{transform:scale(.92)}
   .zchip .dot{color:#5ac8fa;font-size:.6rem}
   .zchip .ar{color:rgba(255,255,255,.4);margin-left:2px;font-size:.9rem}
   .zchip.cTL{top:28%;left:3%}
@@ -102,10 +104,11 @@
   /* Filas de modo — compactas, menos ruido visual. */
   .frow{position:relative;overflow:hidden;display:flex;align-items:center;gap:11px;padding:11px 13px;margin-bottom:7px;border-radius:14px;cursor:pointer;
     background:linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.025));
-    -webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
     border:1px solid rgba(255,255,255,.08);
-    transition:border-color .18s,transform .08s,background .2s}
-  .frow:active{transform:scale(.985)}
+    transition:transform .18s cubic-bezier(.34,1.56,.64,1), border-color .18s, background .2s;
+    will-change:transform}
+  .frow:active{transform:scale(.975)}
   .frow .ic{position:relative;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:.95rem;color:var(--accent);
     background:rgba(47,182,255,.12);border:1px solid rgba(255,255,255,.1);flex:0 0 auto}
   /* Marca de antena: pequeña insignia arriba derecha del icono para modos con antena. */
@@ -126,9 +129,13 @@
   .zone-card{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;
     gap:6px;padding:14px 10px;border-radius:16px;cursor:pointer;color:var(--ink);
     background:linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
-    -webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
-    border:1px solid rgba(255,255,255,.09);transition:border-color .18s,background .2s,transform .08s}
-  .zone-card:active{transform:scale(.985)}
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+    border:1px solid rgba(255,255,255,.09);
+    transition:transform .22s cubic-bezier(.34,1.56,.64,1), border-color .18s, background .22s, box-shadow .22s;
+    will-change:transform;
+    -webkit-tap-highlight-color:transparent}
+  .zone-card:active{transform:scale(.94);box-shadow:0 0 18px -6px rgba(47,182,255,.5)}
+  .zone-card.sel{box-shadow:0 0 22px -4px rgba(255,42,58,.45)}
   .zone-card .zglyph{font-size:1.55rem;color:var(--accent);line-height:1}
   .zone-card .zname{font-size:.78rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;color:var(--ink)}
   .zone-card.sel{border-color:var(--mark);background:linear-gradient(160deg, rgba(255,42,58,.12), rgba(255,42,58,.03))}
@@ -138,7 +145,8 @@
   /* Fila de antena — toggle estilo iOS. */
   .antena-row{display:flex;align-items:center;justify-content:space-between;
     padding:10px 14px;margin-bottom:8px;border-radius:12px;
-    background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07)}
+    background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);
+    animation:rise .22s cubic-bezier(.34,1.56,.64,1) both}
   .ant-label{font-size:.82rem;font-weight:600;color:var(--ink);letter-spacing:.01em}
   .toggle{position:relative;display:inline-block;width:46px;height:28px}
   .toggle input{opacity:0;width:0;height:0}
@@ -152,7 +160,8 @@
   /* Preview del modo actual seleccionado. */
   .current-pick{display:flex;align-items:center;justify-content:space-between;gap:10px;
     padding:11px 14px;margin-bottom:6px;border-radius:12px;
-    background:rgba(47,182,255,.08);border:1px solid rgba(47,182,255,.22)}
+    background:rgba(47,182,255,.08);border:1px solid rgba(47,182,255,.22);
+    animation:rise .22s cubic-bezier(.34,1.56,.64,1) both}
   .cp-label{font-size:.6rem;font-weight:800;letter-spacing:.2em;color:var(--ink-3)}
   .current-pick b{font-size:.92rem;font-weight:700;color:var(--ink)}
 
@@ -166,10 +175,10 @@
 
   .actpanel{margin-top:16px;padding:16px;border-radius:22px;position:relative;overflow:hidden;
     background:linear-gradient(158deg, rgba(255,255,255,.13), rgba(255,255,255,.03));
-    -webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8);
+    -webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);
     border:1px solid rgba(255,255,255,.14);border-top-color:rgba(255,255,255,.4);
-    box-shadow:0 18px 40px -24px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.24);animation:rise .28s ease both}
-  @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+    box-shadow:0 18px 40px -24px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.24);animation:rise .22s cubic-bezier(.34,1.56,.64,1) both}
+  @keyframes rise{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
   .acthead{display:flex;justify-content:space-between;align-items:center;font-size:.74rem;font-weight:700;letter-spacing:.05em;color:var(--ink-2);margin-bottom:12px}
   .acthead b{color:var(--mark);letter-spacing:.08em}
   #actstate{color:var(--ink-3);font-size:.68rem;letter-spacing:.03em}
@@ -191,8 +200,11 @@
   .holo-head .count{font-size:.66rem;font-weight:700;letter-spacing:.14em;color:var(--ink-3)}
   .holo-scroll{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 14px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none}
   .holo-scroll::-webkit-scrollbar{display:none}
-  .holo-card{flex:0 0 auto;width:100px;cursor:pointer;scroll-snap-align:start;transition:transform .12s}
-  .holo-card:active{transform:scale(.95)}
+  .holo-card{flex:0 0 auto;width:100px;cursor:pointer;scroll-snap-align:start;
+    transition:transform .22s cubic-bezier(.34,1.56,.64,1);
+    will-change:transform;-webkit-tap-highlight-color:transparent}
+  .holo-card:active{transform:scale(.92)}
+  .holo-card.sel{transform:scale(1.04)}
   .holo-thumb{width:100px;height:100px;border-radius:18px;overflow:hidden;
     background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.03));
     border:1.5px solid rgba(255,255,255,.14);

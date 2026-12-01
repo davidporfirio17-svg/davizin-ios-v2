@@ -18,6 +18,9 @@ final class DavizinBridge {
 
     /// Modo elegido por el usuario. Define que cache_res se inyecta.
     private var selectedMode: DavizinMode?
+    /// Holograma pendiente a aplicar tras una inyección exitosa de zona en
+    /// el flujo "2 en 1" del rouk3d. Se consume en performInjection.
+    private var pendingComboHolo: DavizinMode?
 
     /// Juego elegido. Define bundle ID y de que slots se descarga.
     private var selectedGame: DavizinGame = .freeFireMax
@@ -73,6 +76,20 @@ final class DavizinBridge {
         // Operaciones reales
         viewController.onOperation = { [weak self] operation in
             self?.handleOperation(operation)
+        }
+
+        // Combo 2 en 1: zona + holograma. Se guarda el holograma como
+        // 'pendingComboHolo' y se dispara la zona; cuando la zona termine
+        // con éxito, performInjection encadena la segunda inyección.
+        viewController.onComboInject = { [weak self] zoneMode, holoMode in
+            guard let self = self else { return }
+            self.pendingComboHolo = holoMode
+            self.selectedMode = zoneMode
+            UserDefaults.standard.set(zoneMode.rawValue, forKey: "dz_last_mode")
+            self.vc?.showOperationScreen()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.handleOperation(.inject)
+            }
         }
 
         viewController.onFreeFireLookup = { [weak self] uid, region in
@@ -328,7 +345,34 @@ final class DavizinBridge {
                 let result = InjectorService.inject(game: game, mode: mode, key: key, hwid: hwid)
                 if result.success && mode.oneTime {
                     self.consumeOneTimeMode(mode: mode, key: key, hwid: hwid, result: result)
+                } else if result.success, let holoNext = self.pendingComboHolo {
+                    // Combo 2 en 1: la zona ya se escribió. Ahora toca el holograma.
+                    // La escritura del holograma va a otro path (shaders...) así que
+                    // no sobreescribe la zona recién aplicada.
+                    self.pendingComboHolo = nil
+                    NyxelActivityLog.record("Combo 2en1: zona=\(mode.id) OK — ahora aplicando holo=\(holoNext.id)")
+                    DispatchQueue.main.async {
+                        self.vc?.setOperationState(.injecting)
+                    }
+                    self.selectedMode = holoNext
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let holoResult = InjectorService.inject(game: game, mode: holoNext, key: key, hwid: hwid)
+                        DispatchQueue.main.async {
+                            self.hapticFeedback(success: holoResult.success)
+                            self.operationInFlight = false
+                            if holoResult.success {
+                                let combined = "\(mode.displayName) + \(holoNext.displayName) aplicados"
+                                self.vc?.setOperationState(.succeeded(combined))
+                                DavizinToastCenter.shared.show(title: "Combo 2 en 1 activo", subtitle: combined, kind: .success)
+                            } else {
+                                // La zona sí quedó; solo falló el holograma.
+                                self.vc?.setOperationState(.succeeded("\(mode.displayName) aplicado; el holograma falló: \(holoResult.message)"))
+                                DavizinToastCenter.shared.show(title: "Holograma no aplicado", subtitle: holoResult.message, kind: .danger)
+                            }
+                        }
+                    }
                 } else {
+                    self.pendingComboHolo = nil
                     DispatchQueue.main.async {
                         self.hapticFeedback(success: result.success)
                         self.operationInFlight = false
