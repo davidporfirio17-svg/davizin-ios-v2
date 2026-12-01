@@ -199,14 +199,18 @@
   .holo-head .bar{width:4px;height:17px;border-radius:2px;background:var(--accent-2);box-shadow:0 0 10px rgba(122,92,255,.5)}
   .holo-head .count{font-size:.66rem;font-weight:700;letter-spacing:.14em;color:var(--ink-3)}
   /* Scroll horizontal con snap — UNA tarjeta por vista completa.
-     Padding simétrico para que la tarjeta quede centrada al snap. */
-  .holo-scroll{display:flex;gap:16px;overflow-x:auto;padding:8px 2px 18px;
+     Usamos block + nowrap + inline-block en vez de flex para que cada tarjeta
+     tome exactamente el 100% del ancho del scroll sin pelearse con el flex-basis. */
+  .holo-scroll{display:block;white-space:nowrap;font-size:0;
+    overflow-x:auto;padding:8px 0 18px;
     scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;
-    scroll-snap-stop:always}
+    scroll-snap-stop:always;
+    width:100%;max-width:100%}
   .holo-scroll::-webkit-scrollbar{display:none}
 
-  /* Tarjeta grande estilo RGB — ocupa todo el ancho del scroll. */
-  .holo-card{flex:0 0 100%;width:100%;cursor:pointer;scroll-snap-align:center;
+  /* Cada tarjeta ocupa exactamente el 100% del scroll. */
+  .holo-card{display:inline-block;vertical-align:top;white-space:normal;font-size:1rem;
+    width:100%;min-width:100%;cursor:pointer;scroll-snap-align:center;
     transition:transform .22s cubic-bezier(.34,1.56,.64,1);
     will-change:transform;-webkit-tap-highlight-color:transparent;
     position:relative}
