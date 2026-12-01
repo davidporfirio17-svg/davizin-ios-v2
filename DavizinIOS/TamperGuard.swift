@@ -65,18 +65,52 @@ final class TamperGuard {
             NyxelActivityLog.record("TamperGuard: hash mismatch — computed=\(hash) token=\(token)")
             return false
         }
+
+        // Verificación del binario principal. Un atacante puede parchear el Mach-O
+        // (ej. para quitar checks de HWID o firma) sin tocar Assets.car. Este chequeo
+        // cubre ese vector: si _bin no coincide con el hash de Bundle.main.executableURL,
+        // bloqueamos. _bin se inyecta al empaquetar en el workflow.
+        if let expectedBin = Bundle.main.object(forInfoDictionaryKey: "_bin") as? String,
+           expectedBin.count == 16 {
+            guard let execURL = Bundle.main.executableURL,
+                  let binStream = InputStream(url: execURL) else {
+                failReason = "BIN: exec not found"
+                NyxelActivityLog.record("TamperGuard: executable not readable")
+                return false
+            }
+            var binCtx = CC_SHA256_CTX()
+            CC_SHA256_Init(&binCtx)
+            binStream.open()
+            defer { binStream.close() }
+            var binBuffer = [UInt8](repeating: 0, count: bufferSize)
+            while binStream.hasBytesAvailable {
+                let read = binStream.read(&binBuffer, maxLength: bufferSize)
+                guard read > 0 else { break }
+                CC_SHA256_Update(&binCtx, binBuffer, CC_LONG(read))
+            }
+            var binDigest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+            CC_SHA256_Final(&binDigest, &binCtx)
+            let binHash = binDigest.prefix(8).map { String(format: "%02x", $0) }.joined()
+            guard binHash == expectedBin else {
+                failReason = "BIN mismatch"
+                NyxelActivityLog.record("TamperGuard: binary hash mismatch — computed=\(binHash) expected=\(expectedBin)")
+                return false
+            }
+        }
         return true
     }
 
     private func showAlert() {
-        let reason = failReason ?? "unknown"
+        // Importante: no filtrar failReason al usuario. Un atacante que
+        // parchea Assets.car y abre la app ve exactamente el hash que debe
+        // reproducir y el esperado. El motivo se queda solo en el log local.
         DispatchQueue.main.async {
             guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
                   let window = scene.windows.first,
                   let vc = window.rootViewController else { return }
             let alert = UIAlertController(
                 title: "Modificaci\u{00f3}n detectada",
-                message: "Esta aplicaci\u{00f3}n ha sido modificada y no funcionar\u{00e1}.\n\n[\(reason)]",
+                message: "Esta aplicaci\u{00f3}n ha sido modificada y no funcionar\u{00e1}.",
                 preferredStyle: .alert
             )
             alert.addAction(UIAlertAction(title: "OK", style: .default))
