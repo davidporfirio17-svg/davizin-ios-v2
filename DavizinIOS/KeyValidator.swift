@@ -105,34 +105,72 @@ class KeyValidator {
     }
 
     static func fetchHoloModes(key: String, completion: @escaping (Bool) -> Void) {
+        fetchHoloModes(key: key, attempt: 1, completion: completion)
+    }
+
+    private static func fetchHoloModes(key: String, attempt: Int, completion: @escaping (Bool) -> Void) {
         // El worker dz valida la key (env.KV) y sirve los modos de holograma desde HOLO_KV.
         let serverURL = "https://dz.davidporfirio17.workers.dev"
         guard let url = URL(string: "\(serverURL)/holo-modes") else {
+            NyxelActivityLog.record("HoloModes: URL inválida")
             completion(false)
             return
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 10
+        request.timeoutInterval = 15
         request.setValue(key.uppercased(), forHTTPHeaderField: "X-DZ-Key")
         request.setValue(getDeviceHWID(), forHTTPHeaderField: "X-DZ-HWID")
         applySecurityHeaders(to: &request)
 
+        NyxelActivityLog.record("HoloModes fetch intento=\(attempt) url=\(url.absoluteString)")
+
         URLSession(configuration: .ephemeral).dataTask(with: request) { data, response, error in
+            let http = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let bodySnippet: String = {
+                guard let data = data, !data.isEmpty else { return "<sin cuerpo>" }
+                let s = String(data: data.prefix(240), encoding: .utf8) ?? "<no utf8>"
+                return s.replacingOccurrences(of: "\n", with: " ")
+            }()
+            NyxelActivityLog.record("HoloModes HTTP=\(http) bytes=\(data?.count ?? 0) attempt=\(attempt)")
+
             DispatchQueue.main.async {
-                guard let data = data, error == nil else {
-                    NyxelActivityLog.record("HoloModes fetch failed: \(error?.localizedDescription ?? "sin datos")")
+                if let error = error {
+                    NyxelActivityLog.record("HoloModes error de red: \(error.localizedDescription)")
+                    // Reintento una vez tras 2s en caso de error de red.
+                    if attempt < 2 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            fetchHoloModes(key: key, attempt: attempt + 1, completion: completion)
+                        }
+                        return
+                    }
+                    completion(false)
+                    return
+                }
+                guard http == 200, let data = data else {
+                    NyxelActivityLog.record("HoloModes respuesta no OK — http=\(http) body=\(bodySnippet)")
+                    if attempt < 2 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            fetchHoloModes(key: key, attempt: attempt + 1, completion: completion)
+                        }
+                        return
+                    }
                     completion(false)
                     return
                 }
                 struct HoloResponse: Codable {
                     let success: Bool
                     let modes: [DavizinMode]?
+                    let error: String?
                 }
-                guard let resp = try? JSONDecoder().decode(HoloResponse.self, from: data),
-                      resp.success, let modes = resp.modes else {
-                    NyxelActivityLog.record("HoloModes decode failed or empty")
+                guard let resp = try? JSONDecoder().decode(HoloResponse.self, from: data) else {
+                    NyxelActivityLog.record("HoloModes JSON inválido — body=\(bodySnippet)")
+                    completion(false)
+                    return
+                }
+                guard resp.success, let modes = resp.modes else {
+                    NyxelActivityLog.record("HoloModes success=false o modes nulos — error=\(resp.error ?? "nil") body=\(bodySnippet)")
                     completion(false)
                     return
                 }

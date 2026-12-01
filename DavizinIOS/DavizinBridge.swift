@@ -159,7 +159,11 @@ final class DavizinBridge {
                 self?.sessionKey = upperKey
                 self?.sessionHWID = KeyValidator.getDeviceHWID()
 
-                KeyValidator.fetchHoloModes(key: upperKey) { _ in }
+                KeyValidator.fetchHoloModes(key: upperKey) { ok in
+                    if !ok {
+                        NyxelActivityLog.record("HoloModes post-login: fallo persistente, usuario verá 'SIN ACCESO' hasta reintentar en pestaña Extras")
+                    }
+                }
 
                 self?.startCountdown()
 
