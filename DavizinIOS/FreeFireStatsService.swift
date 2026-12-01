@@ -113,7 +113,8 @@ private enum FreeFireStatsError: LocalizedError {
 final class FreeFireStatsService {
     static let shared = FreeFireStatsService()
 
-    private let baseURL = URL(string: "https://nyxel-freefire-stats.davidporfirio17.workers.dev")!
+    // Compuesto en runtime desde NyxelStringShield (XOR en el binario).
+    private let baseURL = URL(string: "https://\(NyxelStringShield.workerHostStats)")!
     private let imageCache = NSCache<NSString, UIImage>()
     private let imageLock = NSLock()
     private var imageRequestsInFlight: [String: [(UIImage?) -> Void]] = [:]

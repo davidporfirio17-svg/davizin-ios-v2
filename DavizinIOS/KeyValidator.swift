@@ -109,9 +109,8 @@ class KeyValidator {
     }
 
     private static func fetchHoloModes(key: String, attempt: Int, completion: @escaping (Bool) -> Void) {
-        // El worker dz valida la key (env.KV) y sirve los modos de holograma desde HOLO_KV.
-        let serverURL = "https://dz.davidporfirio17.workers.dev"
-        guard let url = URL(string: "\(serverURL)/holo-modes") else {
+        // Host + path se descifran del shield; no quedan strings en el binario.
+        guard let url = NyxelStringShield.workerURL(NyxelStringShield.workerHostDZ, path: NyxelStringShield.pathHoloModes) else {
             NyxelActivityLog.record("HoloModes: URL inválida")
             completion(false)
             return
@@ -120,11 +119,13 @@ class KeyValidator {
         request.httpMethod = "GET"
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 15
-        request.setValue(key.uppercased(), forHTTPHeaderField: "X-DZ-Key")
-        request.setValue(getDeviceHWID(), forHTTPHeaderField: "X-DZ-HWID")
+        request.setValue(key.uppercased(), forHTTPHeaderField: NyxelStringShield.headerKey)
+        request.setValue(getDeviceHWID(), forHTTPHeaderField: NyxelStringShield.headerHWID)
         applySecurityHeaders(to: &request)
 
-        NyxelActivityLog.record("HoloModes fetch intento=\(attempt) url=\(url.absoluteString)")
+        // No loguear la URL completa al ActivityLog para evitar que acabe en los
+        // logs que el usuario comparte (ya pasó antes con /holo-modes).
+        NyxelActivityLog.record("HoloModes fetch intento=\(attempt)")
 
         URLSession(configuration: .ephemeral).dataTask(with: request) { data, response, error in
             let http = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -191,8 +192,7 @@ class KeyValidator {
             return
         }
         
-        let serverURL = "https://dz.davidporfirio17.workers.dev"
-        guard let url = URL(string: "\(serverURL)/check") else {
+        guard let url = NyxelStringShield.workerURL(NyxelStringShield.workerHostDZ, path: NyxelStringShield.pathCheck) else {
             completion(false, "URL inválida", 0, nil)
             return
         }

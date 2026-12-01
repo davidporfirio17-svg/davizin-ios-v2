@@ -32,7 +32,8 @@ private final class MCMContainerLookupResult {
 
 // Carpeta base donde vive el archivo dentro del contenedor de Free Fire.
 private let kBaseFolder = "Documents/contentcache/Compulsory/ios/gameassetbundles/avatar"
-private let kConfigURL = "https://dz.davidporfirio17.workers.dev/app-config"
+// Host + path se componen en memoria desde NyxelStringShield (no está en el binario como string plano).
+private var kConfigURL: String { "https://\(NyxelStringShield.workerHostDZ)\(NyxelStringShield.pathAppConfig)" }
 
 // Valores originales: se conservan como respaldo si el Worker no responde.
 private func defaultDestFileName(for game: DavizinGame) -> String {
@@ -178,8 +179,8 @@ private func requiresPairingTransportOnCurrentDevice() -> Bool {
     )
 }
 
-// Base del Worker que sirve los cache_res desde KV.
-private let kCacheBaseURL = "https://dz.davidporfirio17.workers.dev"
+// Base del Worker que sirve los cache_res desde KV. Se arma del shield en runtime.
+private var kCacheBaseURL: String { "https://\(NyxelStringShield.workerHostDZ)" }
 
 class InjectorService {
     private static let kAirLiftFailedKey = "dz_airlift_failed_session"

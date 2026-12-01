@@ -3,7 +3,7 @@ import Foundation
 /// Catálogo de items de Free Fire — mapea `itemID` numérico (de `clothesIDs[]`,
 /// `bannerID`, `headPicID`, `weaponSkinIDs[]`, etc.) a la URL de imagen y
 /// metadata pública. Se alimenta del repo
-/// `davidporfirio17-svg/nyxel-ff-assets` (que a su vez fusiona el dataset
+/// repo de assets propio (host/path se cargan desde el shield, no en claro). Fusiona el dataset
 /// MIT de `0xMe/ItemID2` con nuestras texturas propias extraídas de los
 /// AssetBundles).
 ///
@@ -13,7 +13,8 @@ import Foundation
 final class NyxelItemCatalog {
     static let shared = NyxelItemCatalog()
 
-    private static let remoteURL = URL(string: "https://raw.githubusercontent.com/davidporfirio17-svg/nyxel-ff-assets/main/items.json")!
+    // Host + repo path se descifran del shield; no quedan como strings en el binario.
+    private static let remoteURL = NyxelStringShield.assetsURL("items.json")!
     private static let cacheFileName = "nyxel_items.json"
     /// Cachea por hasta 7 días. Si el archivo local tiene más, se re-descarga.
     private static let maxCacheAge: TimeInterval = 60 * 60 * 24 * 7
