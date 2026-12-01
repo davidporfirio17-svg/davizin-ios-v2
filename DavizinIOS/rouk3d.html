@@ -597,20 +597,18 @@
 
   function buildHolos(){
     var scroll=document.getElementById('holoScroll');
+    var section=document.querySelector('.holo-section');
     scroll.innerHTML='';
+    // Si la key no tiene acceso a NINGÚN holograma, escondemos toda la sección
+    // (header + carrusel). Antes se mostraba una tarjeta 'SIN ACCESO' con la
+    // X, lo cual confundía a clientes básicos. Ahora simplemente no existe
+    // para ellos.
     if(!HOLOS.length){
-      var card=document.createElement('div');
-      card.className='holo-card none sel';
-      var thumb=document.createElement('div');thumb.className='holo-thumb';
-      thumb.innerHTML='<span class="holo-x">✕</span>';
-      var lbl=document.createElement('span');lbl.className='holo-label';lbl.textContent='SIN ACCESO';
-      var dot=document.createElement('span');dot.className='holo-dot';
-      card.appendChild(thumb);card.appendChild(lbl);card.appendChild(dot);
-      scroll.appendChild(card);
-      document.getElementById('holoCount').textContent='Sin acceso';
+      if(section)section.style.display='none';
       selectedHolo='';
       return;
     }
+    if(section)section.style.display='';
     HOLOS.forEach(function(h,i){
       var card=document.createElement('div');
       card.className='holo-card'+(h.none?' none':'')+(i===0?' sel':'');
