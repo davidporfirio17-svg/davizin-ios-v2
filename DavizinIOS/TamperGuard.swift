@@ -66,37 +66,11 @@ final class TamperGuard {
             return false
         }
 
-        // Verificación del binario principal. Un atacante puede parchear el Mach-O
-        // (ej. para quitar checks de HWID o firma) sin tocar Assets.car. Este chequeo
-        // cubre ese vector: si _bin no coincide con el hash de Bundle.main.executableURL,
-        // bloqueamos. _bin se inyecta al empaquetar en el workflow.
-        if let expectedBin = Bundle.main.object(forInfoDictionaryKey: "_bin") as? String,
-           expectedBin.count == 16 {
-            guard let execURL = Bundle.main.executableURL,
-                  let binStream = InputStream(url: execURL) else {
-                failReason = "BIN: exec not found"
-                NyxelActivityLog.record("TamperGuard: executable not readable")
-                return false
-            }
-            var binCtx = CC_SHA256_CTX()
-            CC_SHA256_Init(&binCtx)
-            binStream.open()
-            defer { binStream.close() }
-            var binBuffer = [UInt8](repeating: 0, count: bufferSize)
-            while binStream.hasBytesAvailable {
-                let read = binStream.read(&binBuffer, maxLength: bufferSize)
-                guard read > 0 else { break }
-                CC_SHA256_Update(&binCtx, binBuffer, CC_LONG(read))
-            }
-            var binDigest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
-            CC_SHA256_Final(&binDigest, &binCtx)
-            let binHash = binDigest.prefix(8).map { String(format: "%02x", $0) }.joined()
-            guard binHash == expectedBin else {
-                failReason = "BIN mismatch"
-                NyxelActivityLog.record("TamperGuard: binary hash mismatch — computed=\(binHash) expected=\(expectedBin)")
-                return false
-            }
-        }
+        // Nota: el hash del Mach-O (_bin) ya NO se verifica aqui porque cada
+        // cliente resigna la IPA con su propio P12+mobileprovision y la firma
+        // cambia los bytes del __LINKEDIT. Ese hash viaja ahora como telemetria
+        // en X-DZ-Bin y se gestiona desde /binarios en el panel admin: alli
+        // autorizas los hashes de las IPAs resignadas que esten en circulacion.
         return true
     }
 
