@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import CryptoKit
 
 struct InjectorResult {
@@ -190,14 +191,56 @@ class InjectorService {
     }
 
     // Cache del container path para que inyecciones sucesivas no esperen MCM/Discovery.
+    // Antes vivia en UserDefaults (<bundle>.plist, legible con Filza en un JB).
+    // Ahora en Keychain con accesibilidad WhenUnlockedThisDeviceOnly: no sale
+    // del dispositivo en backups y requiere que la pantalla este desbloqueada.
+    // Al usuario no le afecta: el primer uso post-update re-resuelve el path,
+    // lo mete al Keychain, y vuelve a ser cache instantaneo.
+    private static let containerCacheService = "com.davizin.container-cache"
     private static func cachedContainerPath(for bundleID: String) -> String? {
-        guard let path = UserDefaults.standard.string(forKey: "dz_cached_container_" + bundleID),
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: containerCacheService,
+            kSecAttrAccount as String: bundleID,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let path = String(data: data, encoding: .utf8),
               !path.isEmpty,
-              FileManager.default.fileExists(atPath: path) else { return nil }
+              FileManager.default.fileExists(atPath: path) else {
+            // Migracion suave: si todavia hay valor viejo en UserDefaults, migrarlo.
+            if let legacy = UserDefaults.standard.string(forKey: "dz_cached_container_" + bundleID),
+               !legacy.isEmpty,
+               FileManager.default.fileExists(atPath: legacy) {
+                cacheContainerPath(legacy, for: bundleID)
+                UserDefaults.standard.removeObject(forKey: "dz_cached_container_" + bundleID)
+                return legacy
+            }
+            return nil
+        }
         return path
     }
     private static func cacheContainerPath(_ path: String, for bundleID: String) {
-        UserDefaults.standard.set(path, forKey: "dz_cached_container_" + bundleID)
+        let data = Data(path.utf8)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: containerCacheService,
+            kSecAttrAccount as String: bundleID
+        ]
+        let attrs: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = query
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            SecItemAdd(add as CFDictionary, nil)
+        }
     }
 
     // Último recurso: pedir el container por AirLift InstProxy (requiere pairing guardado).

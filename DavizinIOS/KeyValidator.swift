@@ -103,6 +103,15 @@ class KeyValidator {
         if let session = currentSessionToken, !session.isEmpty {
             request.setValue(session, forHTTPHeaderField: "X-DZ-Session")
         }
+        // Telemetria pasiva del runtime guard. El servidor puede usar esto
+        // para correlacionar entornos hostiles con keys y decidir bloquear.
+        // Al cliente no le cuesta nada y no cambia el flujo normal.
+        var envFlags: [String] = []
+        if NyxelRuntimeGuard.isJailbroken { envFlags.append("jb") }
+        if NyxelRuntimeGuard.hookingSuspected { envFlags.append("hook") }
+        if !envFlags.isEmpty {
+            request.setValue(envFlags.joined(separator: ","), forHTTPHeaderField: "X-DZ-Env")
+        }
     }
 
     static func getDeviceHWID() -> String {
