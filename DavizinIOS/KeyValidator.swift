@@ -106,11 +106,19 @@ class KeyValidator {
         // Telemetria pasiva del runtime guard. El servidor puede usar esto
         // para correlacionar entornos hostiles con keys y decidir bloquear.
         // Al cliente no le cuesta nada y no cambia el flujo normal.
+        // Re-chequear ANTES de mandar la telemetria. Atrapa Frida attach
+        // posterior al launch.
+        NyxelRuntimeGuard.recheck()
         var envFlags: [String] = []
         if NyxelRuntimeGuard.isJailbroken { envFlags.append("jb") }
         if NyxelRuntimeGuard.hookingSuspected { envFlags.append("hook") }
         if !envFlags.isEmpty {
             request.setValue(envFlags.joined(separator: ","), forHTTPHeaderField: "X-DZ-Env")
+        }
+        // Hash del ejecutable local. El servidor puede comparar contra el
+        // hash canonico del binario que publicaste y detectar parches.
+        if let binHash = NyxelRuntimeGuard.binaryHashHex() {
+            request.setValue(binHash, forHTTPHeaderField: "X-DZ-Bin")
         }
     }
 
