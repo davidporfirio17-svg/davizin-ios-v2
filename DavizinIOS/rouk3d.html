@@ -213,54 +213,39 @@
   .holo-card:active{transform:scale(.97)}
   .holo-card.sel{transform:scale(1.015)}
 
-  /* Thumb grande landscape 16:9 que muestra la imagen a pantalla completa. */
-  .holo-thumb{width:100%;aspect-ratio:16/9;border-radius:18px;overflow:hidden;
+  /* Thumb más compacto — ratio ancho para que no se vea tan alto el cuadrado.
+     La imagen suele tener su propio marco RGB; aquí no le agregamos más bordes. */
+  .holo-thumb{width:100%;aspect-ratio:21/9;border-radius:14px;overflow:hidden;
     background:#0a0a12;
-    border:1.5px solid rgba(255,255,255,.12);
+    border:0;
     display:block;position:relative;
-    box-shadow:0 10px 26px -14px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.14);
-    transition:border-color .22s, box-shadow .22s}
+    transition:box-shadow .22s, transform .22s}
   .holo-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
   .holo-thumb .holo-icon{position:absolute;inset:0;display:grid;place-items:center;
-    font-size:2.4rem;color:rgba(200,215,245,.35)}
+    font-size:2.2rem;color:rgba(200,215,245,.35)}
 
-  /* Label debajo de la imagen, como "RGB" en tu referencia. */
-  .holo-label{display:block;text-align:left;font-size:.78rem;font-weight:900;
-    letter-spacing:.22em;color:#ffffff;margin:9px 2px 0;text-transform:uppercase;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* Label debajo, más chico y sutil. */
+  .holo-label{display:block;text-align:left;font-size:.68rem;font-weight:800;
+    letter-spacing:.18em;color:rgba(255,255,255,.7);margin:7px 4px 0;text-transform:uppercase;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .22s}
   /* Puntito a la derecha del label indicando estado del holo. */
-  .holo-dot{position:absolute;right:8px;bottom:6px;width:12px;height:12px;border-radius:50%;
-    background:#ff2bd6;box-shadow:0 0 10px rgba(255,43,214,.6)}
+  .holo-dot{position:absolute;right:6px;bottom:4px;width:9px;height:9px;border-radius:50%;
+    background:#ff2bd6;box-shadow:0 0 8px rgba(255,43,214,.55)}
 
-  /* Estado seleccionado — borde RGB arcoíris animado como tu referencia. */
+  /* Estado seleccionado — SIN borde adicional, solo un glow sutil debajo
+     y el label pasa a blanco pleno. Los bordes RGB ya los trae la imagen. */
   .holo-card.sel .holo-thumb{
-    border-color:transparent;
-    box-shadow:0 0 0 2px #ff2bd6,
-               0 0 0 4px rgba(122,92,255,.0),
-               0 14px 32px -18px rgba(122,92,255,.7),
-               inset 0 1px 0 rgba(255,255,255,.14)}
-  .holo-card.sel::before{
-    content:'';position:absolute;inset:-2px;
-    border-radius:20px;padding:2px;z-index:-1;
-    background:linear-gradient(90deg,
-      #ff2bd6, #ff5c5c, #ffb84b, #49e07e, #2bd6ff, #7a69ff, #ff2bd6);
-    background-size:200% 100%;
-    -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite:xor;mask-composite:exclude;
-    animation:rgbShift 4s linear infinite;
-    pointer-events:none}
-  @keyframes rgbShift{0%{background-position:0% 0}100%{background-position:200% 0}}
+    box-shadow:0 10px 28px -14px rgba(122,92,255,.7)}
+  .holo-card.sel .holo-label{color:#ffffff}
 
-  /* SIN HOLO — tarjeta especial con X grande roja. */
-  .holo-card.none .holo-thumb{background:#1c0e14;
-    border:1.5px dashed rgba(255,42,58,.45)}
+  /* SIN HOLO — tarjeta especial con X grande roja, SIN borde rayado que luce feo. */
+  .holo-card.none .holo-thumb{background:linear-gradient(160deg,rgba(255,42,58,.14),rgba(255,42,58,.04))}
   .holo-card.none .holo-x{position:absolute;inset:0;display:grid;place-items:center;
-    font-size:4rem;font-weight:200;color:var(--mark);line-height:1}
-  .holo-card.none .holo-dot{background:var(--mark);box-shadow:0 0 10px rgba(255,42,58,.6)}
-  .holo-card.none.sel .holo-thumb{border-style:solid;border-color:var(--mark);
-    box-shadow:0 0 0 2px var(--mark),0 14px 32px -18px rgba(255,42,58,.6)}
-  .holo-card.none.sel::before{display:none}
-  .holo-card.none .holo-label{color:var(--mark)}
+    font-size:3rem;font-weight:200;color:var(--mark);line-height:1}
+  .holo-card.none .holo-dot{background:var(--mark);box-shadow:0 0 8px rgba(255,42,58,.55)}
+  .holo-card.none.sel .holo-thumb{box-shadow:0 10px 28px -14px rgba(255,42,58,.6)}
+  .holo-card.none .holo-label{color:rgba(255,42,58,.75)}
+  .holo-card.none.sel .holo-label{color:var(--mark)}
 
   .credits{text-align:center;font-size:.62rem;letter-spacing:.06em;color:rgba(160,185,235,.30);margin:18px 2px 2px}
   .credits b{font-weight:700;color:rgba(170,195,240,.46)}
@@ -643,8 +628,41 @@
     var avail=HOLOS.filter(function(h){return !h.none;}).length;
     document.getElementById('holoCount').textContent=avail+' disponible'+(avail!==1?'s':'');
     selectedHolo='';
+    // Después de reconstruir, engancha el auto-select por scroll si aún no está.
+    attachHoloScrollWatcher();
   }
   buildHolos();
+
+  // Observa el scroll del carrusel de hologramas y selecciona automáticamente
+  // la tarjeta que esté centrada en el viewport. Así el usuario solo desliza,
+  // no necesita tap para elegir.
+  var _holoScrollTimer=0;
+  function attachHoloScrollWatcher(){
+    var scroll=document.getElementById('holoScroll');
+    if(!scroll||scroll._nyxelWired) return;
+    scroll._nyxelWired=true;
+    var pick=function(){
+      var rect=scroll.getBoundingClientRect();
+      var centerX=rect.left+rect.width/2;
+      var cards=scroll.querySelectorAll('.holo-card');
+      var best=null,bestDist=Infinity;
+      cards.forEach(function(c){
+        var r=c.getBoundingClientRect();
+        var cx=r.left+r.width/2;
+        var d=Math.abs(cx-centerX);
+        if(d<bestDist){bestDist=d;best=c;}
+      });
+      if(best && !best.classList.contains('sel')){
+        selectHolo(best,best.dataset.holo||'');
+      }
+    };
+    scroll.addEventListener('scroll',function(){
+      if(_holoScrollTimer)clearTimeout(_holoScrollTimer);
+      _holoScrollTimer=setTimeout(pick,80);
+    },{passive:true});
+    // Seleccionar la que esté centrada al cargar.
+    setTimeout(pick,60);
+  }
 
   window.NYXEL_setHolos=function(arr){
     if(!arr||!arr.length){HOLOS=[];selectedHolo='';buildHolos();return;}
