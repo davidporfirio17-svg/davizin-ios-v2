@@ -99,6 +99,18 @@ private func clearAllActivePaths(for game: DavizinGame) {
     UserDefaults.standard.removeObject(forKey: activePathKey(for: game))
 }
 
+private func setStoredActivePaths(_ paths: [String], for game: DavizinGame) {
+    let safe = paths.filter { isSafeRelativePath($0) }
+    if safe.isEmpty {
+        clearAllActivePaths(for: game)
+    } else {
+        UserDefaults.standard.set(safe, forKey: activePathsKey(for: game))
+        if let last = safe.last {
+            UserDefaults.standard.set(last, forKey: activePathKey(for: game))
+        }
+    }
+}
+
 private func removeActivePath(_ path: String, for game: DavizinGame) {
     var paths = storedActivePaths(for: game)
     paths.removeAll { $0 == path }
@@ -915,24 +927,38 @@ class InjectorService {
         }
     }
 
-    private static func restoreExtraPath(game: DavizinGame, activeRel: String, container: String, bundleID: String) {
+    /// Devuelve true si el extra quedo verificadamente restaurado, false si
+    /// no se pudo (por falta de backup, falla de write, o falla de verificacion).
+    /// El caller usa esto para saber si debe limpiar el tracking de ese path o
+    /// conservarlo para que el usuario pueda reintentar.
+    private static func restoreExtraPath(game: DavizinGame, activeRel: String, container: String, bundleID: String) -> Bool {
         let fm = FileManager.default
         guard let backupURL = try? localRestoreBackupURL(for: game, relativePath: activeRel) else {
             NyxelActivityLog.record("Multi-clean: no backup URL para \(activeRel)")
-            return
+            return false
         }
         guard fm.fileExists(atPath: backupURL.path),
               let backupData = try? Data(contentsOf: backupURL),
               !backupData.isEmpty else {
-            NyxelActivityLog.record("Multi-clean: sin backup para \(activeRel), saltando")
-            return
+            // Sin backup: el archivo pudo haber sido limpiado antes (p.ej. por
+            // una limpieza parcial previa). No hay nada que restaurar. Tratamos
+            // como "ya limpio" para que el tracking se deshaga.
+            NyxelActivityLog.record("Multi-clean: sin backup para \(activeRel), tratando como limpio")
+            return true
         }
         if let error = writeToContainer(backupData, relPath: activeRel, container: container, bundleID: bundleID) {
             NyxelActivityLog.record("Multi-clean: fallo restaurar \(activeRel): \(error.localizedDescription)")
-            return
+            return false
+        }
+        // Verificar: leer de vuelta y comparar con el backup.
+        guard let readBack = readFromContainer(relPath: activeRel, container: container, bundleID: bundleID),
+              readBack == backupData else {
+            NyxelActivityLog.record("Multi-clean: verificacion fallida para \(activeRel) — se conserva backup")
+            return false
         }
         try? fm.removeItem(at: backupURL)
         NyxelActivityLog.record("Multi-clean: restaurado \(activeRel)")
+        return true
     }
 
     static func uninjectMode(game: DavizinGame, mode: DavizinMode) -> InjectorResult {
@@ -995,8 +1021,18 @@ class InjectorService {
         let allPaths = storedActivePaths(for: game)
         let activeRel = UserDefaults.standard.string(forKey: activePathKey(for: game)).flatMap { isSafeRelativePath($0) ? $0 : nil } ?? legacyDestPathRel(for: game)
 
+        // Restaurar los extras ANTES del primario. Tracking: solo los que
+        // quedaron verificadamente restaurados se quitan de active paths al
+        // final. Los que fallaron permanecen y el usuario puede volver a
+        // intentar limpiar para reintentar.
+        var extrasFailed: [String] = []
+        var extrasRestored: [String] = []
         for extraPath in allPaths where extraPath != activeRel {
-            restoreExtraPath(game: game, activeRel: extraPath, container: container, bundleID: bundleID)
+            if restoreExtraPath(game: game, activeRel: extraPath, container: container, bundleID: bundleID) {
+                extrasRestored.append(extraPath)
+            } else {
+                extrasFailed.append(extraPath)
+            }
         }
         let destPath   = container + "/" + activeRel
         let backupRel = disguisedBackupPath(for: activeRel)
@@ -1044,16 +1080,34 @@ class InjectorService {
                 return InjectorResult(success: false, message: "Archivo restaurado, pero no se pudo completar la limpieza del respaldo.")
             }
 
-            clearAllActivePaths(for: game)
-            let extraCount = allPaths.filter { $0 != activeRel }.count
-            var message = extraCount > 0
-                ? "Todas las sesiones restauradas (\(extraCount + 1) archivos). Sesión limpia."
-                : "Sesión limpia. Puedes volver a abrir el juego."
+            // Solo limpia del tracking los paths que SI quedaron restaurados:
+            // el primario (ya verificado arriba) + los extras exitosos. Los
+            // extras que fallaron se mantienen en active paths para que
+            // activeInjectionCount los cuente y un siguiente Clean los retome.
+            var toClear = Set(extrasRestored)
+            toClear.insert(activeRel)
+            let remaining = allPaths.filter { !toClear.contains($0) }
+            setStoredActivePaths(remaining, for: game)
+
+            let extraCount = extrasRestored.count
+            var message: String
+            if !extrasFailed.isEmpty {
+                // Algo no limpio: el usuario DEBE saberlo.
+                message = "Restauración parcial: \(extraCount + 1) modo(s) limpiados, \(extrasFailed.count) con error. Pulsa Limpiar de nuevo para reintentar."
+                NyxelActivityLog.record("uninject: parcial, fallaron \(extrasFailed.count) extras: \(extrasFailed.joined(separator: ", "))")
+            } else if extraCount > 0 {
+                message = "Todas las sesiones restauradas (\(extraCount + 1) archivos). Sesión limpia."
+            } else {
+                message = "Sesión limpia. Puedes volver a abrir el juego."
+            }
             if cameFromLegacyRemoteBackup && !removeLegacyRemoteBackupIfAccessible(container: container, relativePath: backupRel) {
                 message += " Se conservó una copia de respaldo adicional."
                 NyxelActivityLog.record("Restauración completa; copia heredada conservada")
             }
-            return InjectorResult(success: true, message: message)
+            // Reportar success=true solo si no hubo fallos; si hubo, succeed
+            // igualmente pero con mensaje explicito para que la UI muestre
+            // alerta y el usuario reintente.
+            return InjectorResult(success: extrasFailed.isEmpty, message: message)
         }
 
         let expectedDigest = UserDefaults.standard.string(forKey: restoreDigestKey(for: game))
