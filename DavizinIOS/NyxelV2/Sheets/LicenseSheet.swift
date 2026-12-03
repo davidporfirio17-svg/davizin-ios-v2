@@ -41,15 +41,14 @@ struct LicenseSheet: View {
 
     var body: some View {
         ZStack {
-            // Fondo profundo + glow radial azul arriba
-            NyxelPalette.deep.ignoresSafeArea()
+            // AppBackground vive a nivel app; aquí solo un glow extra arriba
+            // que resalta el logo del wizard.
             RadialGradient(
-                colors: [NyxelPalette.accent.opacity(0.18), .clear],
+                colors: [NyxelPalette.accent.opacity(0.22), .clear],
                 center: .init(x: 0.5, y: 0.22),
-                startRadius: 10, endRadius: 320
+                startRadius: 10, endRadius: 360
             )
             .ignoresSafeArea()
-            EmberParticlesOverlay().opacity(0.35).ignoresSafeArea()
 
             ScrollView {
                 VStack(spacing: 18) {
@@ -73,36 +72,7 @@ struct LicenseSheet: View {
 
     private var logoAndWordmark: some View {
         VStack(spacing: 10) {
-            ZStack {
-                // halo azul
-                HexagonShape()
-                    .fill(NyxelPalette.accent.opacity(0.18))
-                    .frame(width: 140, height: 140)
-                    .blur(radius: 18)
-                HexagonShape()
-                    .fill(
-                        LinearGradient(
-                            colors: [NyxelPalette.surfaceTop, NyxelPalette.surface],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 94, height: 94)
-                HexagonShape()
-                    .stroke(NyxelPalette.accent.opacity(0.55), lineWidth: 1.2)
-                    .frame(width: 94, height: 94)
-                // "stack de capas" como el logo Jarvis, en nuestro azul
-                VStack(spacing: -4) {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(NyxelPalette.accent.opacity(0.85))
-                        .frame(width: 42, height: 10)
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(NyxelPalette.accentHi.opacity(0.95))
-                        .frame(width: 48, height: 14)
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(NyxelPalette.accentDeep)
-                        .frame(width: 42, height: 10)
-                }
-            }
+            NyxelMark(size: 108)
 
             HStack(spacing: 0) {
                 Text("NYX")

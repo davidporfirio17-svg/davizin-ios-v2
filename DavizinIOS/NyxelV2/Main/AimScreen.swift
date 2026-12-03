@@ -65,13 +65,19 @@ struct AimScreen: View {
         ZStack {
             // marco
             RoundedRectangle(cornerRadius: 20)
-                .fill(NyxelPalette.surface.opacity(0.65))
+                .fill(NyxelPalette.surface.opacity(0.55))
                 .overlay(
                     RoundedRectangle(cornerRadius: 20)
                         .stroke(NyxelPalette.accent.opacity(0.35), lineWidth: 1)
                 )
             BlueprintGrid(step: 18, color: NyxelPalette.accent.opacity(0.07))
                 .mask(RoundedRectangle(cornerRadius: 20))
+
+            // Scanline Canvas + corner HUD (patrón HoloArmView de Jarvis)
+            ScanlineOverlay()
+                .mask(RoundedRectangle(cornerRadius: 20))
+            HUDCorners(color: NyxelPalette.accent, length: 18, inset: 10)
+                .allowsHitTesting(false)
 
             // glow radial de fondo
             RadialGradient(

@@ -128,6 +128,15 @@ struct HoloScreen: View {
                 BlueprintGrid(step: 20, color: NyxelPalette.accent.opacity(0.06))
                     .mask(RoundedRectangle(cornerRadius: 18))
 
+                // Scanline + HUD corners (patrón previewCard de Jarvis HoloArmView)
+                ScanlineOverlay(tint: colorsFor(holos[selected]).first ?? NyxelPalette.accent)
+                    .mask(RoundedRectangle(cornerRadius: 18))
+                HUDCorners(
+                    color: colorsFor(holos[selected]).first ?? NyxelPalette.accent,
+                    length: 18, inset: 10
+                )
+                .allowsHitTesting(false)
+
                 // Esquina top-left mini tag
                 VStack {
                     HStack {

@@ -27,12 +27,10 @@ struct BootView: View {
 
     var body: some View {
         ZStack {
-            NyxelPalette.deep.ignoresSafeArea()
-            BlueprintGrid().ignoresSafeArea()
-
-            // Glow radial en el centro
+            // El AppBackground vive detrás a nivel app; aquí solo un glow
+            // central que respira con el logo y se desvanece al terminar.
             RadialGradient(
-                colors: [NyxelPalette.accent.opacity(0.3), .clear],
+                colors: [NyxelPalette.accent.opacity(0.30), .clear],
                 center: .center, startRadius: 0, endRadius: 280
             )
             .ignoresSafeArea()
@@ -59,23 +57,10 @@ struct BootView: View {
                         .rotationEffect(.degrees(-90))
                         .shadow(color: NyxelPalette.accent, radius: 12)
 
-                    // Hexágono central con bolt
-                    ZStack {
-                        hexagon
-                            .fill(NyxelPalette.surface)
-                        hexagon
-                            .stroke(NyxelPalette.accent, lineWidth: 1.5)
-                        Image(systemName: "bolt.horizontal.fill")
-                            .font(.system(size: 36, weight: .black))
-                            .foregroundStyle(
-                                LinearGradient(colors: [NyxelPalette.accentHi, NyxelPalette.accent],
-                                               startPoint: .top, endPoint: .bottom)
-                            )
-                            .shadow(color: NyxelPalette.accent, radius: 10)
-                    }
-                    .frame(width: 100, height: 100)
-                    .scaleEffect(logoVisible ? 1 : 0.5)
-                    .opacity(logoVisible ? 1 : 0)
+                    // NyxelMark central (animado estilo JarvisMark)
+                    NyxelMark(size: 110)
+                        .scaleEffect(logoVisible ? 1 : 0.5)
+                        .opacity(logoVisible ? 1 : 0)
                 }
 
                 VStack(spacing: 6) {

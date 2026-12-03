@@ -6,10 +6,7 @@ struct MainView: View {
 
     var body: some View {
         ZStack {
-            NyxelBackground()
-            BlueprintGrid()
-            EmberParticlesOverlay(count: 18, color: NyxelPalette.accent.opacity(0.5))
-
+            // AppBackground vive a nivel app — no reinstanciamos aquí.
             VStack(spacing: 0) {
                 TopHUD(session: session)
                 ZStack {
