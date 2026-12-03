@@ -54,14 +54,18 @@ struct LicenseSheet: View {
                 VStack(spacing: 18) {
                     logoAndWordmark
                         .padding(.top, 20)
+                        .padding(.horizontal, 24)
 
                     mainCard
+                        .frame(maxWidth: .infinity)
                         .padding(.horizontal, 18)
 
                     footer
                         .padding(.top, 8)
                         .padding(.bottom, 24)
+                        .padding(.horizontal, 24)
                 }
+                .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
         }
@@ -83,18 +87,23 @@ struct LicenseSheet: View {
                     .foregroundStyle(NyxelPalette.accent)
             }
             .shadow(color: NyxelPalette.accent.opacity(0.35), radius: 14)
+            .minimumScaleFactor(0.7)
+            .lineLimit(1)
 
             VStack(spacing: 4) {
-                Text("N Y X E L")
-                    .font(.system(size: 12, weight: .heavy, design: .monospaced))
-                    .tracking(8)
-                    .foregroundStyle(NyxelPalette.textSecondary)
-                Text("A C C E S S   C O N T R O L")
+                Text("NYXEL")
                     .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                    .tracking(5)
+                    .tracking(6)
+                    .foregroundStyle(NyxelPalette.textSecondary)
+                Text("ACCESS CONTROL")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .tracking(4)
                     .foregroundStyle(NyxelPalette.accent)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: — Card con stepper + contenido del paso actual
@@ -141,31 +150,32 @@ struct LicenseSheet: View {
     private func stepBullet(index: Int, label: String) -> some View {
         let done = step.rawValue > index
         let active = step.rawValue == index
-        return HStack(spacing: 6) {
+        return HStack(spacing: 5) {
             ZStack {
                 Circle()
                     .fill(done ? NyxelPalette.success : (active ? NyxelPalette.accent : NyxelPalette.surfaceHi))
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
                 if done {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .black))
+                        .font(.system(size: 10, weight: .black))
                         .foregroundStyle(NyxelPalette.deep)
                 } else {
                     Text("\(index)")
-                        .font(.system(size: 11, weight: .black, design: .rounded))
+                        .font(.system(size: 10, weight: .black, design: .rounded))
                         .foregroundStyle(active ? NyxelPalette.deep : NyxelPalette.textMuted)
                 }
             }
-            .shadow(color: active ? NyxelPalette.accent.opacity(0.6) : .clear, radius: 8)
+            .shadow(color: active ? NyxelPalette.accent.opacity(0.6) : .clear, radius: 6)
 
             Text(label)
-                .font(.system(size: 9, weight: .heavy, design: .monospaced))
-                .tracking(1.5)
+                .font(.system(size: 8, weight: .heavy, design: .monospaced))
+                .tracking(1)
                 .foregroundStyle(
                     active ? NyxelPalette.textPrimary :
                     (done ? NyxelPalette.textSecondary : NyxelPalette.textMuted)
                 )
-                .fixedSize()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
     }
 
@@ -500,18 +510,21 @@ struct LicenseSheet: View {
             Text("Conexión segura con el servidor del Estudio")
                 .font(.system(size: 10))
                 .foregroundStyle(NyxelPalette.textMuted)
-            HStack(spacing: 10) {
-                Text("N Y X E L")
-                    .tracking(3)
+            HStack(spacing: 6) {
+                Text("NYXEL").tracking(2)
                 Text("·")
-                Text("v2.0.0 (895)")
+                Text("v2.0.0 (900)")
                 Text("·")
                 Text("motor NX-v2")
                     .foregroundStyle(NyxelPalette.accent.opacity(0.7))
             }
-            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+            .font(.system(size: 9, weight: .heavy, design: .monospaced))
             .foregroundStyle(NyxelPalette.textMuted)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 12)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: — helpers
