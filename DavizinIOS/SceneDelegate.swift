@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -48,12 +49,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let compatStatus = NyxelSupportPolicy.status.label
         nyxelLog("Scene loading: Compatibility status = \(compatStatus)", level: "INFO")
 
-        let rootViewController = ViewController()
+        // Nyxel v2 UI: puro SwiftUI. UIKit (ViewController) queda archivado
+        // por si queremos volver temporalmente, pero el entry oficial es v2.
+        let rootViewController = UIHostingController(rootView: NyxelV2App())
         rootViewController.modalPresentationStyle = .fullScreen
-
-        let bridge = DavizinBridge()
-        bridge.connect(to: rootViewController)
-        self.bridge = bridge
+        rootViewController.view.backgroundColor = UIColor(red: 0x0B/255, green: 0x0F/255, blue: 0x1A/255, alpha: 1)
 
         UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
             window.rootViewController = rootViewController

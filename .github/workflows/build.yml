@@ -153,6 +153,22 @@ jobs:
             puts "Added resource: #{res}"
           end
 
+          # Nyxel v2 — auto-detect todos los .swift dentro de DavizinIOS/NyxelV2/**
+          Dir.glob("DavizinIOS/NyxelV2/**/*.swift").each do |path|
+            fname = File.basename(path)
+            # Usamos la ruta relativa desde DavizinIOS para evitar colisiones
+            # (p.ej. Components/GlassCard.swift vs otro GlassCard en otro lado).
+            relpath = path.sub(/^DavizinIOS\//, '')
+            existing = davizin_group.recursive_children.find { |f|
+              f.is_a?(Xcodeproj::Project::Object::PBXFileReference) &&
+              f.path && f.path.end_with?(relpath)
+            }
+            next if existing
+            ref = davizin_group.new_file(relpath)
+            target.add_file_references([ref])
+            puts "Added NyxelV2 swift: #{relpath}"
+          end
+
           # Auto-detect and add any holograma images (holo_<id>.png/jpg/jpeg)
           # colocados en DavizinIOS/. Esto deja que basta con dropear la imagen
           # con el nombre correcto para que Xcode la empaquete.
