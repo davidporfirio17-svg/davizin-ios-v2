@@ -1,337 +1,647 @@
 import SwiftUI
 
-/// LicenseSheet — estilo Jarvis: aparece como hoja desde abajo (no fullscreen),
-/// pide la key (24 o 40 chars hex como Jarvis), muestra la info del device.
+/// OnboardingView — flujo 3-pasos estilo Jarvis Access Control.
+///   Paso 1: LICENCIA       (key del Estudio)
+///   Paso 2: UDID           (verificación del dispositivo)
+///   Paso 3: UID FF         (vinculación de cuenta Free Fire — opcional)
+///
+/// Full-screen (NO sheet). Se monta encima de MainView hasta completar los 3 pasos.
+/// Estética fiel a Jarvis: stepper arriba, wordmark "NYX" blanco + "EL" azul,
+/// subtítulo tracked, card con borde glow, footer con "Conexión segura...".
 struct LicenseSheet: View {
-    @EnvironmentObject var session: NyxelSession
     @Binding var isPresented: Bool
+    @EnvironmentObject var session: NyxelSession
 
-    @State private var keyInput: String = ""
-    @State private var state: FlowState = .input
+    @State private var step: Step = .license
+    @State private var licenseKey: String = ""
+    @State private var udidInput: String = ""
+    @State private var ffUid: String = ""
+    @State private var region: Region = .automatic
+    @State private var status: Status = .idle
+    @State private var errorText: String? = nil
 
-    enum FlowState { case input, verifying, bound, invalid }
+    enum Step: Int { case license = 1, udid = 2, uidFF = 3 }
+    enum Status { case idle, loading, ok }
+    enum Region: String, CaseIterable, Identifiable {
+        case automatic = "Automática · se detecta al vincular"
+        case latam = "LATAM"
+        case br = "BR"
+        case sac = "SAC"
+        case eu = "EU"
+        case na = "NA"
+        case ind = "IND"
+        var id: String { rawValue }
+        var short: String {
+            switch self {
+            case .automatic: return "AUTO"
+            default: return rawValue
+            }
+        }
+    }
 
     var body: some View {
         ZStack {
+            // Fondo profundo + glow radial azul arriba
             NyxelPalette.deep.ignoresSafeArea()
-            BlueprintGrid()
-            EmberParticlesOverlay(count: 12, color: NyxelPalette.accent.opacity(0.7))
+            RadialGradient(
+                colors: [NyxelPalette.accent.opacity(0.18), .clear],
+                center: .init(x: 0.5, y: 0.22),
+                startRadius: 10, endRadius: 320
+            )
+            .ignoresSafeArea()
+            EmberParticlesOverlay().opacity(0.35).ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                handle
-                headerBar
-                ScrollView {
-                    VStack(spacing: 24) {
-                        deviceBlock
-                        keyBlock
-                        if state == .bound { boundBlock }
-                        statusLog
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 24)
+            ScrollView {
+                VStack(spacing: 18) {
+                    logoAndWordmark
+                        .padding(.top, 20)
+
+                    mainCard
+                        .padding(.horizontal, 18)
+
+                    footer
+                        .padding(.top, 8)
+                        .padding(.bottom, 24)
                 }
-                bottomAction
             }
+            .scrollIndicators(.hidden)
         }
+        .preferredColorScheme(.dark)
     }
 
-    private var handle: some View {
-        Capsule()
-            .fill(NyxelPalette.textMuted.opacity(0.4))
-            .frame(width: 40, height: 4)
-            .padding(.top, 10)
-    }
+    // MARK: — Logo + wordmark (idéntico espíritu al JARVIS)
 
-    private var headerBar: some View {
-        HStack {
-            HStack(spacing: 8) {
-                Image(systemName: "key.radiowaves.forward.fill")
-                    .foregroundStyle(NyxelPalette.accent)
-                    .font(.system(size: 14))
-                Text("LICENCIA")
-                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                    .tracking(3)
+    private var logoAndWordmark: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                // halo azul
+                HexagonShape()
+                    .fill(NyxelPalette.accent.opacity(0.18))
+                    .frame(width: 140, height: 140)
+                    .blur(radius: 18)
+                HexagonShape()
+                    .fill(
+                        LinearGradient(
+                            colors: [NyxelPalette.surfaceTop, NyxelPalette.surface],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 94, height: 94)
+                HexagonShape()
+                    .stroke(NyxelPalette.accent.opacity(0.55), lineWidth: 1.2)
+                    .frame(width: 94, height: 94)
+                // "stack de capas" como el logo Jarvis, en nuestro azul
+                VStack(spacing: -4) {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(NyxelPalette.accent.opacity(0.85))
+                        .frame(width: 42, height: 10)
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(NyxelPalette.accentHi.opacity(0.95))
+                        .frame(width: 48, height: 14)
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(NyxelPalette.accentDeep)
+                        .frame(width: 42, height: 10)
+                }
+            }
+
+            HStack(spacing: 0) {
+                Text("NYX")
+                    .font(.system(size: 42, weight: .black, design: .rounded))
                     .foregroundStyle(NyxelPalette.textPrimary)
+                Text("EL")
+                    .font(.system(size: 42, weight: .black, design: .rounded))
+                    .foregroundStyle(NyxelPalette.accent)
             }
-            Spacer()
-            Text("Secure Enclave · ES256")
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(NyxelPalette.accent.opacity(0.7))
+            .shadow(color: NyxelPalette.accent.opacity(0.35), radius: 14)
+
+            VStack(spacing: 4) {
+                Text("N Y X E L")
+                    .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                    .tracking(8)
+                    .foregroundStyle(NyxelPalette.textSecondary)
+                Text("A C C E S S   C O N T R O L")
+                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                    .tracking(5)
+                    .foregroundStyle(NyxelPalette.accent)
+            }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
-        .overlay(
-            Rectangle().fill(NyxelPalette.border).frame(height: 1), alignment: .bottom
-        )
     }
 
-    private var deviceBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            labelRow(title: "DISPOSITIVO", value: session.deviceModel, icon: "iphone.gen3")
-            labelRow(title: "SISTEMA",     value: "iOS \(session.iosVersion)", icon: "cpu.fill")
-            udidRow
+    // MARK: — Card con stepper + contenido del paso actual
+
+    private var mainCard: some View {
+        VStack(spacing: 20) {
+            stepper
+            stepContent
         }
-        .padding(16)
+        .padding(18)
         .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(NyxelPalette.surface)
+            RoundedRectangle(cornerRadius: 22)
+                .fill(NyxelPalette.surface.opacity(0.92))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(NyxelPalette.border, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 22)
+                        .stroke(
+                            LinearGradient(
+                                colors: [
+                                    NyxelPalette.accent.opacity(0.55),
+                                    NyxelPalette.accentDeep.opacity(0.35),
+                                    NyxelPalette.accent.opacity(0.55)
+                                ],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.2
+                        )
                 )
         )
+        .shadow(color: NyxelPalette.accent.opacity(0.22), radius: 26)
     }
 
-    private func labelRow(title: String, value: String, icon: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 12))
-                .foregroundStyle(NyxelPalette.accent)
-                .frame(width: 18)
-            Text(title)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .tracking(1.5)
-                .foregroundStyle(NyxelPalette.textMuted)
-                .frame(width: 100, alignment: .leading)
-            Text(value)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(NyxelPalette.textPrimary)
-            Spacer()
+    // MARK: — Stepper (3 círculos + líneas conectoras)
+
+    private var stepper: some View {
+        HStack(spacing: 6) {
+            stepBullet(index: 1, label: "LICENCIA")
+            connector(filledFor: 2)
+            stepBullet(index: 2, label: "UDID")
+            connector(filledFor: 3)
+            stepBullet(index: 3, label: "UID FF")
         }
     }
 
-    private var udidRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Image(systemName: "number")
-                    .font(.system(size: 12))
-                    .foregroundStyle(NyxelPalette.accent)
-                    .frame(width: 18)
-                Text("UDID")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .tracking(1.5)
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .frame(width: 100, alignment: .leading)
-                Spacer()
-                Button {
-                    UIPasteboard.general.string = session.udid
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 11))
-                        .foregroundStyle(NyxelPalette.accent)
-                        .padding(6)
-                        .background(NyxelPalette.accent.opacity(0.15))
-                        .clipShape(Circle())
+    private func stepBullet(index: Int, label: String) -> some View {
+        let done = step.rawValue > index
+        let active = step.rawValue == index
+        return HStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .fill(done ? NyxelPalette.success : (active ? NyxelPalette.accent : NyxelPalette.surfaceHi))
+                    .frame(width: 24, height: 24)
+                if done {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .black))
+                        .foregroundStyle(NyxelPalette.deep)
+                } else {
+                    Text("\(index)")
+                        .font(.system(size: 11, weight: .black, design: .rounded))
+                        .foregroundStyle(active ? NyxelPalette.deep : NyxelPalette.textMuted)
                 }
             }
-            Text(session.udid)
-                .font(.system(size: 10, weight: .regular, design: .monospaced))
-                .foregroundStyle(NyxelPalette.textMuted)
-                .padding(.leading, 128)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            .shadow(color: active ? NyxelPalette.accent.opacity(0.6) : .clear, radius: 8)
+
+            Text(label)
+                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                .tracking(1.5)
+                .foregroundStyle(
+                    active ? NyxelPalette.textPrimary :
+                    (done ? NyxelPalette.textSecondary : NyxelPalette.textMuted)
+                )
+                .fixedSize()
         }
     }
 
-    private var keyBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("INTRODUCE TU KEY")
-                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                    .tracking(2)
-                    .foregroundStyle(NyxelPalette.textPrimary)
-                Spacer()
-                Text(keyInput.isEmpty ? "—" : "\(keyInput.count) chars")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(keyLenValid ? NyxelPalette.success : NyxelPalette.textMuted)
+    private func connector(filledFor nextStep: Int) -> some View {
+        Rectangle()
+            .fill(step.rawValue >= nextStep ? NyxelPalette.success : NyxelPalette.border)
+            .frame(height: 2)
+            .frame(maxWidth: .infinity)
+    }
+
+    // MARK: — Contenido variable por paso
+
+    @ViewBuilder
+    private var stepContent: some View {
+        switch step {
+        case .license: licenseStep
+        case .udid:    udidStep
+        case .uidFF:   uidFFStep
+        }
+    }
+
+    // MARK: Paso 1 — LICENCIA
+
+    private var licenseStep: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Acceso privado")
+                .font(.system(size: 26, weight: .heavy, design: .rounded))
+                .foregroundStyle(NyxelPalette.textPrimary)
+            Text("Introduce tu clave para activar la sesión.")
+                .font(.system(size: 14))
+                .foregroundStyle(NyxelPalette.textSecondary)
+
+            Text("CLAVE DE LICENCIA")
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .tracking(2.5)
+                .foregroundStyle(NyxelPalette.textMuted)
+                .padding(.top, 4)
+
+            HStack(spacing: 8) {
+                NyxelInput(
+                    placeholder: "Escribe tu clave de licencia…",
+                    text: $licenseKey,
+                    icon: "key.fill",
+                    monospace: true
+                )
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    if let s = UIPasteboard.general.string {
+                        licenseKey = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                } label: {
+                    Text("PEGAR")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .tracking(1.5)
+                        .foregroundStyle(NyxelPalette.deep)
+                        .padding(.horizontal, 14).padding(.vertical, 14)
+                        .background(NyxelPalette.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .shadow(color: NyxelPalette.accent.opacity(0.4), radius: 10)
+                }
             }
 
-            NyxelInput(
-                placeholder: "Pega o escribe tu clave",
-                text: $keyInput,
-                icon: "key.fill",
-                autocapitalize: true,
-                monospace: true
+            if let errorText {
+                Text(errorText)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(NyxelPalette.danger)
+            }
+
+            NyxelButton(
+                title: status == .loading ? "VERIFICANDO…" : "→  CONTINUAR",
+                isLoading: status == .loading,
+                isEnabled: licenseKey.count >= 6 && status != .loading,
+                action: submitLicense
             )
 
-            HStack(spacing: 8) {
-                Button {
-                    if let p = UIPasteboard.general.string {
-                        keyInput = p.uppercased()
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Button {
+                // Puro adorno — abriría WhatsApp cuando el Estudio esté listo
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "cart.fill")
+                        .foregroundStyle(NyxelPalette.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("COMPRAR KEY")
+                            .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                            .tracking(2)
+                            .foregroundStyle(NyxelPalette.textPrimary)
+                        Text("Por WhatsApp")
+                            .font(.system(size: 11))
+                            .foregroundStyle(NyxelPalette.textSecondary)
                     }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "doc.on.clipboard").font(.system(size: 10))
-                        Text("Pegar").font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(NyxelPalette.accent)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(NyxelPalette.accent.opacity(0.13))
-                    .clipShape(Capsule())
+                    Spacer()
                 }
-                Button {
-                    keyInput = ""
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 10))
-                        Text("Borrar").font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(NyxelPalette.surfaceTop)
-                    .clipShape(Capsule())
+                .padding(14)
+                .background(
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(NyxelPalette.surfaceHi.opacity(0.7))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14)
+                                .stroke(NyxelPalette.accent.opacity(0.3), lineWidth: 1)
+                        )
+                )
+            }
+
+            secureFootnote("Tu key se valida de forma segura.\nConexión cifrada TLS · validación en el servidor.")
+        }
+    }
+
+    // MARK: Paso 2 — UDID
+
+    private var udidStep: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Verificación del dispositivo")
+                .font(.system(size: 24, weight: .heavy, design: .rounded))
+                .foregroundStyle(NyxelPalette.textPrimary)
+            Text("Licencia verificada. Introduce el UDID de este iPhone para abrir la sesión del Estudio.")
+                .font(.system(size: 13))
+                .foregroundStyle(NyxelPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .foregroundStyle(NyxelPalette.success)
+                    Text("Licencia · \(session.tier.displayName.lowercased())")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NyxelPalette.textPrimary)
                 }
                 Spacer()
-                formatPill
-            }
-
-            Text("Debe tener 24 o 40 caracteres hexadecimales.")
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(NyxelPalette.textMuted)
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(NyxelPalette.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(keyLenValid ? NyxelPalette.accent.opacity(0.4) : NyxelPalette.border, lineWidth: 1)
-                )
-        )
-    }
-
-    private var formatPill: some View {
-        Group {
-            if keyLenValid {
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark.seal.fill").font(.system(size: 9))
-                    Text("Formato OK")
-                }
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(NyxelPalette.success)
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(NyxelPalette.success.opacity(0.13))
-                .clipShape(Capsule())
-            } else if !keyInput.isEmpty {
-                Text("hex 24/40")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(NyxelPalette.warning)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(NyxelPalette.warning.opacity(0.13))
-                    .clipShape(Capsule())
-            }
-        }
-    }
-
-    private var boundBlock: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "checkmark.shield.fill")
-                .font(.system(size: 24))
-                .foregroundStyle(NyxelPalette.success)
-                .shadow(color: NyxelPalette.success, radius: 12)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("LICENCIA VERIFICADA")
+                Text("•••••• \(String(session.udid.suffix(4)))")
                     .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                    .tracking(2)
-                    .foregroundStyle(NyxelPalette.success)
-                Text("Nivel \(session.tier.displayName.uppercased()) · ligada a la clave Secure Enclave de esta instalación.")
-                    .font(.system(size: 11))
                     .foregroundStyle(NyxelPalette.textSecondary)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(NyxelPalette.success.opacity(0.08))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(NyxelPalette.success.opacity(0.4), lineWidth: 1)
+                    )
+            )
+
+            HStack(alignment: .top, spacing: 10) {
+                Text("Introduce el UDID que muestra udid.tech; debe corresponder a este iPhone.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(NyxelPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    if let url = URL(string: "https://udid.tech") { UIApplication.shared.open(url) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.right.square.fill").font(.system(size: 10))
+                        Text("Obtener UDID").font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundStyle(NyxelPalette.accent)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(NyxelPalette.accentSoft(0.14))
+                    .overlay(Capsule().stroke(NyxelPalette.accent.opacity(0.45), lineWidth: 1))
+                    .clipShape(Capsule())
+                }
+            }
+
+            HStack(spacing: 8) {
+                NyxelInput(
+                    placeholder: "Pega el UDID",
+                    text: $udidInput,
+                    icon: nil,
+                    monospace: true
+                )
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    if let s = UIPasteboard.general.string {
+                        udidInput = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                } label: {
+                    Image(systemName: "doc.on.clipboard.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(NyxelPalette.accent)
+                        .frame(width: 44, height: 44)
+                        .background(NyxelPalette.surfaceHi)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(NyxelPalette.border, lineWidth: 1))
+                }
+            }
+
+            if let errorText {
+                Text(errorText)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(NyxelPalette.danger)
+            }
+
+            NyxelButton(
+                title: status == .loading ? "VERIFICANDO…" : "✓  Verificar y entrar",
+                isLoading: status == .loading,
+                isEnabled: udidInput.count >= 20 && status != .loading,
+                action: submitUDID
+            )
+
+            HStack(spacing: 10) {
+                Button { checkApproval() } label: {
+                    Text("Comprobar aprobación")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(NyxelPalette.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(NyxelPalette.surfaceHi))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(NyxelPalette.border, lineWidth: 1))
+                }
+                Button { goBack() } label: {
+                    Text("Volver")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(NyxelPalette.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(NyxelPalette.surface))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(NyxelPalette.border, lineWidth: 1))
+                }
+            }
+
+            secureFootnote("El UDID se envía al Estudio solo para aprobar tu dispositivo. No se muestra en la interfaz.")
+        }
+    }
+
+    // MARK: Paso 3 — UID FF
+
+    private var uidFFStep: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Vinculación de la cuenta de Free Fire")
+                .font(.system(size: 22, weight: .heavy, design: .rounded))
+                .foregroundStyle(NyxelPalette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Con tu UID cargamos el equipamiento de tu cuenta en el preview 3D. Si el servicio de Free Fire no está disponible, podrás continuar sin outfit y vincularlo más tarde.")
+                .font(.system(size: 12))
+                .foregroundStyle(NyxelPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                NyxelInput(
+                    placeholder: "UID de Free Fire",
+                    text: $ffUid,
+                    icon: "number",
+                    monospace: true
+                )
+                Button {
+                    if let s = UIPasteboard.general.string {
+                        ffUid = s.filter(\.isNumber)
+                    }
+                } label: {
+                    Image(systemName: "doc.on.clipboard.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(NyxelPalette.accent)
+                        .frame(width: 44, height: 44)
+                        .background(NyxelPalette.surfaceHi)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(NyxelPalette.border, lineWidth: 1))
+                }
+            }
+
+            Menu {
+                ForEach(Region.allCases) { r in
+                    Button(r.rawValue) { region = r }
+                }
+            } label: {
+                HStack {
+                    Image(systemName: "globe.americas.fill")
+                        .foregroundStyle(NyxelPalette.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("REGIÓN DE LA CUENTA")
+                            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                            .tracking(1.5)
+                            .foregroundStyle(NyxelPalette.textMuted)
+                        Text(region.rawValue)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(NyxelPalette.textPrimary)
+                    }
+                    Spacer()
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(NyxelPalette.accent)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(NyxelPalette.surfaceHi))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(NyxelPalette.border, lineWidth: 1))
+            }
+
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(NyxelPalette.textMuted)
+                Text("Al vincular se prueba la cuenta en los servidores BR, SG e IND y se usa el correcto.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(NyxelPalette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(NyxelPalette.success.opacity(0.08))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(NyxelPalette.success.opacity(0.35), lineWidth: 1)
-                )
-        )
-    }
 
-    private var statusLog: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("ESTADO")
-                .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                .tracking(2)
-                .foregroundStyle(NyxelPalette.textMuted)
-            logLine(statusText, color: statusColor)
-        }
-    }
+            NyxelButton(
+                title: status == .loading ? "VINCULANDO…" : "👤  Vincular y entrar",
+                isLoading: status == .loading,
+                isEnabled: ffUid.count >= 6 && status != .loading,
+                action: submitUidFF
+            )
 
-    private func logLine(_ text: String, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Circle().fill(color).frame(width: 6, height: 6).shadow(color: color, radius: 4)
-            Text(text)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(color)
-        }
-    }
-
-    private var statusText: String {
-        switch state {
-        case .input:     return "Esperando clave..."
-        case .verifying: return "Verificando con nodo de licencias..."
-        case .bound:     return "Vinculación completada. Puedes continuar."
-        case .invalid:   return "Clave rechazada. Vuelve a validar tu licencia."
-        }
-    }
-    private var statusColor: Color {
-        switch state {
-        case .input:     return NyxelPalette.textMuted
-        case .verifying: return NyxelPalette.warning
-        case .bound:     return NyxelPalette.success
-        case .invalid:   return NyxelPalette.danger
-        }
-    }
-
-    private var bottomAction: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(NyxelPalette.border).frame(height: 1)
-            HStack {
-                if state == .bound {
-                    NyxelButton(title: "ABRIR SISTEMA", icon: "arrow.right") {
-                        session.onboardingCompleted = true
-                        isPresented = false
-                    }
-                } else {
-                    NyxelButton(
-                        title: state == .verifying ? "VERIFICANDO..." : "ACTIVAR LICENCIA",
-                        icon: state == .verifying ? nil : "lock.open.fill",
-                        isLoading: state == .verifying,
-                        isEnabled: keyLenValid && state != .verifying,
-                        action: verify
-                    )
-                }
+            Button { skipFF() } label: {
+                Text("Continuar sin outfit")
+                    .font(.system(size: 12, weight: .heavy))
+                    .foregroundStyle(NyxelPalette.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(NyxelPalette.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(NyxelPalette.border, lineWidth: 1))
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 24)
-            .background(NyxelPalette.surface.ignoresSafeArea())
+
+            Button { goBack() } label: {
+                Text("Cambiar dispositivo")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(NyxelPalette.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 4)
+            }
+
+            secureFootnote("El UID se guarda cifrado en este iPhone y se envía al Estudio solo para cargar tu outfit.")
         }
     }
 
-    private var keyLenValid: Bool {
-        let hex = keyInput.uppercased().allSatisfy { "0123456789ABCDEF".contains($0) }
-        return hex && (keyInput.count == 24 || keyInput.count == 40)
+    // MARK: — Footer
+
+    private var footer: some View {
+        VStack(spacing: 3) {
+            Text("Conexión segura con el servidor del Estudio")
+                .font(.system(size: 10))
+                .foregroundStyle(NyxelPalette.textMuted)
+            HStack(spacing: 10) {
+                Text("N Y X E L")
+                    .tracking(3)
+                Text("·")
+                Text("v2.0.0 (895)")
+                Text("·")
+                Text("motor NX-v2")
+                    .foregroundStyle(NyxelPalette.accent.opacity(0.7))
+            }
+            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+            .foregroundStyle(NyxelPalette.textMuted)
+        }
     }
 
-    private func verify() {
-        state = .verifying
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            session.licenseKey = keyInput
-            session.tier = [.basic, .pro, .reseller, .owner].randomElement() ?? .basic
+    // MARK: — helpers
+
+    private func secureFootnote(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "lock.shield.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(NyxelPalette.success)
+            Text(text)
+                .font(.system(size: 10))
+                .foregroundStyle(NyxelPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: — Actions (mock — enganchará al Worker nuevo)
+
+    private func submitLicense() {
+        errorText = nil
+        status = .loading
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            // mock: reconoce hex 24 o 40 chars
+            let k = licenseKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let hex = k.allSatisfy { "0123456789abcdef".contains($0) }
+            guard hex, (k.count == 24 || k.count == 40) else {
+                status = .idle
+                errorText = "Clave inválida. Debe ser hex 24 o 40 caracteres."
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                return
+            }
+            session.licenseKey = k
+            session.tier = (k.count == 40) ? .owner : .pro
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            withAnimation(.easeInOut(duration: 0.3)) {
-                state = .bound
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+                status = .idle
+                step = .udid
+                udidInput = session.udid // precargamos; el usuario puede sobreescribir
+            }
+        }
+    }
+
+    private func submitUDID() {
+        errorText = nil
+        status = .loading
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            let u = udidInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard u.count >= 20 else {
+                status = .idle
+                errorText = "UDID inválido."
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                return
+            }
+            session.udid = u
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+                status = .idle
+                step = .uidFF
+            }
+        }
+    }
+
+    private func checkApproval() {
+        status = .loading
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+            status = .idle
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            errorText = "Aún no aprobado. Intenta de nuevo en unos minutos."
+        }
+    }
+
+    private func submitUidFF() {
+        errorText = nil
+        status = .loading
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+            status = .idle
+            completeOnboarding()
+        }
+    }
+
+    private func skipFF() {
+        completeOnboarding()
+    }
+
+    private func completeOnboarding() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation(.easeInOut(duration: 0.4)) {
+            session.onboardingCompleted = true
+            isPresented = false
+        }
+    }
+
+    private func goBack() {
+        withAnimation(.spring(response: 0.4)) {
+            errorText = nil
+            switch step {
+            case .license: break
+            case .udid:  step = .license
+            case .uidFF: step = .udid
             }
         }
     }
