@@ -974,6 +974,9 @@ class InjectorService {
             return InjectorResult(success: false, message: (mcmErr as String?) ?? "Container no encontrado")
         }
 
+        // Restaurar con verificación byte-a-byte: escribe → lee → compara.
+        // Si la verify falla, NO borramos el backup y NO quitamos del tracking,
+        // para que el usuario pueda volver a pulsar Limpiar y reintentar.
         if let backupURL = try? localRestoreBackupURL(for: game, relativePath: targetRel),
            fm.fileExists(atPath: backupURL.path),
            let backupData = try? Data(contentsOf: backupURL),
@@ -981,15 +984,30 @@ class InjectorService {
             if let error = writeToContainer(backupData, relPath: targetRel, container: container, bundleID: bID) {
                 return InjectorResult(success: false, message: "No se pudo restaurar \(mode.displayName): \(error.localizedDescription)")
             }
+            // VERIFY: lee de vuelta y compara con el backup original.
+            guard let readBack = readFromContainer(relPath: targetRel, container: container, bundleID: bID),
+                  readBack == backupData else {
+                NyxelActivityLog.record("uninjectMode: verificación fallida para \(targetRel) — se conserva backup y tracking")
+                return InjectorResult(success: false, message: "La restauración de \(mode.displayName) no se pudo verificar. El respaldo se conserva; intenta limpiar de nuevo.")
+            }
             try? fm.removeItem(at: backupURL)
+            NyxelActivityLog.record("uninjectMode: restauración verificada \(targetRel) (\(backupData.count)B)")
         } else {
             let backupRel = disguisedBackupPath(for: targetRel)
             if let legacyData = readFromContainer(relPath: backupRel, container: container, bundleID: bID), !legacyData.isEmpty {
                 if let error = writeToContainer(legacyData, relPath: targetRel, container: container, bundleID: bID) {
                     return InjectorResult(success: false, message: "No se pudo restaurar \(mode.displayName): \(error.localizedDescription)")
                 }
+                // VERIFY también el camino legacy.
+                guard let readBack = readFromContainer(relPath: targetRel, container: container, bundleID: bID),
+                      readBack == legacyData else {
+                    NyxelActivityLog.record("uninjectMode: verificación fallida (legacy) para \(targetRel)")
+                    return InjectorResult(success: false, message: "La restauración de \(mode.displayName) no se pudo verificar (respaldo heredado). Intenta de nuevo.")
+                }
+                NyxelActivityLog.record("uninjectMode: restauración legacy verificada \(targetRel)")
+            } else {
+                NyxelActivityLog.record("uninjectMode: sin respaldo para \(targetRel), limpiando tracking")
             }
-            NyxelActivityLog.record("uninjectMode: sin respaldo para \(targetRel), limpiando tracking")
         }
 
         removeActivePath(targetRel, for: game)
