@@ -69,6 +69,20 @@ public enum FFModelEngine {
     // MARK: - Downloader compartido
 
     public static var downloader: FFModelDownloader { FFModelDownloader.shared() }
+
+    // MARK: - Provider local (modo offline, sin red)
+
+    public static var localProvider: FFLocalModelProvider { FFLocalModelProvider.shared() }
+
+    /// Instala en `view` el modelo local del UID (bundle o Documents), sin red.
+    /// - Returns: true si encontró GLB local y lo instaló.
+    @discardableResult
+    public static func installLocal(uid: String, into view: UIView) -> Bool {
+        guard FFValidUID(uid),
+              let data = FFLocalModelProvider.shared().modelData(forUID: uid),
+              let node = FFGLBParseNode(data) else { return false }
+        return FFInstallNativeModel(node, view, FFInstallerConfigDefault())
+    }
 }
 
 // MARK: - Extensiones Swift-friendly del caché

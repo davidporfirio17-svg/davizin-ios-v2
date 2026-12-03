@@ -111,6 +111,40 @@
     [self report:FFCharacterLoadStageIdle message:nil];
 }
 
+- (BOOL)loadUIDOffline:(NSString *)uid {
+    if (!FFValidUID(uid)) { [self report:FFCharacterLoadStageError message:@"UID inválido"]; return NO; }
+    if (!self.targetView) { [self report:FFCharacterLoadStageError message:@"Sin targetView"]; return NO; }
+
+    self.generation++;
+    self.currentUID = uid;
+    self.currentSHA = nil;
+    self.attempts = 0;
+
+    NSData *data = [[FFLocalModelProvider sharedProvider] modelDataForUID:uid];
+    if (!data) {
+        [self report:FFCharacterLoadStageError
+             message:[NSString stringWithFormat:@"No hay GLB local para UID %@", uid]];
+        return NO;
+    }
+
+    SCNNode *node = FFGLBParseNode(data);
+    if (!node) {
+        [self report:FFCharacterLoadStageError message:@"GLB local inválido o fuera de subset"];
+        return NO;
+    }
+
+    [self report:FFCharacterLoadStageInstalling message:nil];
+    if (FFInstallNativeModel(node, self.targetView, FFInstallerConfigDefault())) {
+        // Guarda en caché para acelerar próximas cargas.
+        [[FFModelCache sharedCache] storeModelData:data forUID:uid];
+        [self report:FFCharacterLoadStageSuccess message:nil];
+        return YES;
+    }
+
+    [self report:FFCharacterLoadStageError message:@"No se pudo instalar en la vista"];
+    return NO;
+}
+
 - (void)report:(FFCharacterLoadStage)stage message:(NSString *)message {
     if (!self.progress) return;
     void (^block)(void) = ^{ self.progress(stage, message); };

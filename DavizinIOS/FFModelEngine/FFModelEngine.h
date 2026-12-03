@@ -110,6 +110,26 @@ typedef void (^FFModelDownloadCompletion)(NSData *_Nullable data,
 @end
 
 
+// MARK: - Provider local (UID → bytes GLB, sin red)
+//
+// Resuelve un UID a bytes GLB usando tres estrategias en orden:
+//   1. Caché (FFModelCache)
+//   2. Bundle principal: `Resources/IDs/<uid>/model.glb`
+//   3. Carpeta del usuario: `Documents/FFModels/<uid>.glb` o `<uid>/model.glb`
+// Devuelve nil si nada hay. Ni un byte toca la red.
+
+@interface FFLocalModelProvider : NSObject
++ (instancetype)sharedProvider;
+
+// Si pones directorios adicionales a scanear, se buscan en este orden
+// después del bundle. Útil para colecciones de GLBs en carpetas externas.
+@property (nonatomic, copy) NSArray<NSURL *> *searchDirectories;
+
+- (nullable NSData *)modelDataForUID:(NSString *)uid;
+- (nullable NSArray<NSString *> *)allAvailableUIDs;
+@end
+
+
 // MARK: - Orquestador (UID → cache|download → parse → install)
 
 typedef NS_ENUM(NSInteger, FFCharacterLoadStage) {
@@ -146,6 +166,17 @@ typedef void (^FFCharacterProgress)(FFCharacterLoadStage stage,
 
 // Cancela descarga en curso. Deja el modelo instalado si lo hay.
 - (void)cancel;
+
+// MARK: Modo offline puro (sin red, sin server)
+//
+// Resuelve el UID a través de FFLocalModelProvider y si lo encuentra, lo
+// instala directo. NO consulta urlForUIDAndSHA. NO necesita SHA256
+// anunciado (confía en los bytes locales). Útil para apps que vienen con
+// un bundle de GLBs pre-generados o que dejan al usuario proveerlos.
+//
+// Stages reportados: Installing → Success | Error.
+// Retorna YES si inició la instalación, NO si no encontró GLB para el UID.
+- (BOOL)loadUIDOffline:(NSString *)uid;
 @end
 
 
