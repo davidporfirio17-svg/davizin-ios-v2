@@ -2,47 +2,79 @@ import Foundation
 import SceneKit
 import UIKit
 
-/// Fachada Swift del motor de clonado de modelos FF portado desde Kernal r28.
+/// Fachada Swift del motor de clonado 3D portado desde Kernal 27545.89.18.
 ///
-/// Flujo tipico:
+/// Flujo express:
 /// ```swift
-/// // 1. tengo los bytes GLB (desde red, bundle o cache)
-/// if let node = FFModelEngine.parseNode(from: glbData) {
-///     // 2. instalo en mi Character3DView
-///     var cfg = FFInstallerConfigDefault()
-///     cfg.baseHeight = 2.43489 // altura objetivo
-///     _ = FFInstallNativeModel(node, targetView, cfg)
+/// let view = FFCharacter3DView(frame: .zero)
+/// parentView.addSubview(view)
+///
+/// let ctrl = FFCharacterController()
+/// ctrl.targetView = view
+/// ctrl.urlForUIDAndSHA = { uid, sha in
+///     URL(string: "https://tu-backend.example/v1/characters/\(sha.prefix(32))/model.glb")
 /// }
-/// // 3. opcional: guardar en cache por UID
-/// FFModelEngine.cache.store(glbData, forUID: "1145001431")
+/// ctrl.progress = { stage, msg in
+///     print("stage=\(stage.rawValue) msg=\(msg ?? "-")")
+/// }
+/// ctrl.loadUID("1145001431", withSHA256: "ab33c817ce580e68a0897dd15f66876f5b169d5d0dec2dc8e6be87b471c6198b")
 /// ```
 ///
-/// El parser rechaza cualquier GLB fuera del subset estricto (unico buffer,
-/// indices UINT16, POSITION VEC3f32, TEXCOORD_0 VEC2f32, 1 primitiva por mesh,
-/// hasta 300k triangulos). Un GLB invalido devuelve nil y *no* toca la vista.
+/// Si ya tienes los bytes del GLB en tu bolsillo (por ejemplo desde bundle o
+/// desde una ruta propia), salta el controller y usa el motor directo:
+/// ```swift
+/// guard let node = FFModelEngine.parseNode(from: glbData) else { return }
+/// FFModelEngine.install(node, into: view)
+/// FFModelEngine.cache.store(glbData, forUID: "1145001431")
+/// ```
 public enum FFModelEngine {
 
-    /// Parsea bytes GLB a SCNNode listo para instalar, o nil si invalido.
+    // MARK: - Parser
+
+    /// Parsea bytes GLB a SCNNode, o nil si fuera del subset válido.
     public static func parseNode(from data: Data) -> SCNNode? {
         return FFGLBParseNode(data)
     }
 
-    /// Cache en memoria (32 MB NSCache) + disco (ApplicationSupport/FFModelCache/).
-    public static var cache: FFModelCache { FFModelCache.shared() }
+    // MARK: - Instalador
 
-    /// Instala un nodo en una UIView que expone `characterRootNode` y `scnView`
-    /// por KVC. Devuelve false si la vista no esta en pantalla, el nodo esta
-    /// vacio, o el bounding box es patologico.
+    /// Instala el nodo en una `FFCharacter3DView` (o cualquier UIView que exponga
+    /// `characterRootNode` y `scnView` por KVC).
     @discardableResult
     public static func install(_ node: SCNNode,
                                into view: UIView,
                                config: FFInstallerConfig = FFInstallerConfigDefault()) -> Bool {
         return FFInstallNativeModel(node, view, config)
     }
+
+    // MARK: - Validadores
+
+    public static func isValidUID(_ uid: String) -> Bool { FFValidUID(uid) }
+    public static func isValidSHA256Hex(_ hex: String) -> Bool { FFValidSHA256Hex(hex) }
+    public static func sha256Hex(of data: Data) -> String? { FFSHA256HexOfData(data) }
+
+    /// Valida un manifest {pieces, url, sha256} que viene del backend.
+    /// - Parameter urlPathPattern: regex opcional; por defecto usa el del
+    ///   backend Kernal (`^/v1/characters/[A-Za-z0-9_-]{32}/model\.glb$`).
+    public static func isValidManifest(_ manifest: [AnyHashable: Any],
+                                       urlPathPattern: String? = nil) -> Bool {
+        return FFValidModelManifest(manifest as [AnyHashable: Any] as NSDictionary as? [AnyHashable: Any] as? NSDictionary,
+                                    urlPathPattern)
+    }
+
+    // MARK: - Caché compartido
+
+    public static var cache: FFModelCache { FFModelCache.shared() }
+
+    // MARK: - Downloader compartido
+
+    public static var downloader: FFModelDownloader { FFModelDownloader.shared() }
 }
 
+// MARK: - Extensiones Swift-friendly del caché
+
 public extension FFModelCache {
-    /// Variante Swift de `-modelDataForUID:sha256:`. Devuelve (data, sha) o nil.
+    /// Variante Swift de `-modelDataForUID:sha256:`.
     func model(forUID uid: String) -> (data: Data, sha256: String)? {
         var sha: NSString?
         let data = self.modelData(forUID: uid, sha256: &sha)
@@ -54,5 +86,22 @@ public extension FFModelCache {
     @discardableResult
     func store(_ data: Data, forUID uid: String) -> Bool {
         return self.storeModelData(data, forUID: uid)
+    }
+}
+
+// MARK: - Nombre más natural para FFCharacterLoadStage en Swift
+
+public extension FFCharacterLoadStage {
+    var debugName: String {
+        switch self {
+        case .idle:         return "idle"
+        case .cacheHit:     return "cacheHit"
+        case .downloading:  return "downloading"
+        case .installing:   return "installing"
+        case .success:      return "success"
+        case .error:        return "error"
+        case .retrying:     return "retrying"
+        @unknown default:   return "unknown"
+        }
     }
 }

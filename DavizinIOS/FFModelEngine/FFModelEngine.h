@@ -7,55 +7,147 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// MARK: - GLB parser (puerto del parser estricto de Kernal r28)
+// =============================================================================
+// FFModelEngine — Motor de clonado 3D portado desde KERNAL_CLIENT58_BILE 27545.89.18
 //
-// Acepta el subset GLB 2.0 producido por los generadores de FF:
-// - UINT indices (componentType 5123), modo triangles (4), 1 buffer
-// - Vértices VEC3 float32, UVs VEC2 float32, PNG baseColorTexture
-// - Límites duros: 128 meshes, 512 accessors, 1024 views, 300k triángulos
-// - Repara el head GangGirl Y-up/Z-up específico (928 vértices, hash conocido)
-// Devuelve nil ante cualquier anomalía — por seguridad, un GLB inválido NO
-// sustituye al modelo original en pantalla.
+// Capas, de abajo hacia arriba:
+//   FFValid*            validadores de UID/manifest/hash (puros)
+//   FFGLBParseNode      parser GLB estricto → SCNNode
+//   FFModelDownloader   NSURLSession con verificación SHA256
+//   FFInstallNativeModel  reemplaza childNodes preservando highlights
+//   FFCharacter3DView   contenedor SCNView con cámara, luz, root (reemplaza WKWebView)
+//   FFModelCache        {uid → GLB+sha256} en ApplicationSupport/FFModelCache/
+//   FFCharacterController orquestador: UID → cache|download → parse → install
+// =============================================================================
+
+
+// MARK: - Validadores puros (FFValid*)
+
+FOUNDATION_EXPORT BOOL FFValidUID(NSString *_Nullable uid);
+FOUNDATION_EXPORT BOOL FFValidSHA256Hex(NSString *_Nullable hex);
+FOUNDATION_EXPORT NSString *_Nullable FFSHA256HexOfData(NSData *data);
+
+// Valida un dict manifest {pieces: NSNumber, url: NSString, sha256: NSString}
+// Regex de URL (Kernal): ^/v1/characters/[A-Za-z0-9_-]{32}/model\.glb$
+// Puedes pasar un pattern distinto si tu backend usa otra forma.
+FOUNDATION_EXPORT BOOL FFValidModelManifest(NSDictionary *_Nullable manifest,
+                                            NSString *_Nullable urlPathPattern);
+
+
+// MARK: - Parser GLB
+
+// Acepta el subset GLB 2.0 producido por los generadores de FF.
+// Devuelve nil ante cualquier anomalía (seguro contra GLB corruptos/maliciosos).
 SCNNode *_Nullable FFGLBParseNode(NSData *data);
 
+
 // MARK: - Instalador 3D
-//
-// Reemplaza los childNodes del rootNode preservando nodos de highlight
-// opcionales. Portado de KernalCharacter-r28.m installNativeModel: pero
-// SIN acoplamiento a KCCharacter/KCPresence/license.
-//
-// `targetView` debe exponer dos selectores por KVC:
-//   - `characterRootNode` → SCNNode
-//   - `scnView`           → SCNView
-// Puede exponer opcionalmente `headHighlightNode`, `neckHighlightNode`,
-// `chestHighlightNode` (se preservan). El cálculo de escala y posición
-// alinea la altura del nuevo modelo con la altura del modelo base usando
-// `baseHeight` (por defecto 2.43489 = sakura_model.obj de Kernal) y los
-// offsets de centrado configurables.
+
 typedef struct {
-    float baseHeight;       // altura objetivo (default 2.43489)
+    float baseHeight;       // altura objetivo (default 2.43489 = sakura_model.obj)
     float centerOffsetX;    // offset X final (default -0.00012)
     float centerOffsetY;    // offset Y final (default -0.020196)
     float centerOffsetZ;    // offset Z final (default -0.06597)
 } FFInstallerConfig;
 
 FOUNDATION_EXPORT FFInstallerConfig FFInstallerConfigDefault(void);
-BOOL FFInstallNativeModel(SCNNode *model, UIView *targetView, FFInstallerConfig config);
+
+// `targetView` debe exponer `characterRootNode` (SCNNode) y `scnView` (SCNView)
+// por KVC. Opcionalmente `headHighlightNode/neckHighlightNode/chestHighlightNode`
+// se preservan al reemplazar el modelo.
+FOUNDATION_EXPORT BOOL FFInstallNativeModel(SCNNode *model, UIView *targetView,
+                                            FFInstallerConfig config);
+
+
+// MARK: - Downloader con verificación SHA256
+
+typedef void (^FFModelDownloadCompletion)(NSData *_Nullable data,
+                                          NSString *_Nullable errorReason,
+                                          BOOL transient);
+
+@interface FFModelDownloader : NSObject
++ (instancetype)sharedDownloader;
+
+// GET `url` con timeout 20s, cachePolicy ReloadIgnoringLocalCacheData, Cookie
+// opcional. Valida: status==200, 28 ≤ bytes ≤ 12 MB, SHA256(data)==expectedSHA.
+// `transient` indica si vale la pena reintentar (network error/408/429/5xx/404).
+- (void)downloadFromURL:(NSURL *)url
+                 cookie:(nullable NSHTTPCookie *)cookie
+            expectedSHA:(NSString *)sha256hex
+             completion:(FFModelDownloadCompletion)completion;
+
+- (void)cancelAll;
+@end
+
+
+// MARK: - Container 3D nativo (sustituye WKWebView)
+
+// Reemplazo directo de Character3DView (de IDsFixture.m) pero expuesto público.
+// Trae su propia SCNScene, root rotatorio, cámara 35° FOV, y un node placeholder
+// como "original-model" para que FFInstallNativeModel tenga algo que reemplazar.
+@interface FFCharacter3DView : UIView
+@property (nonatomic, strong, readonly) SCNView *scnView;
+@property (nonatomic, strong, readonly) SCNNode *characterRootNode;
+// Opcionales: si quieres preservar puntos del placeholder al instalar un GLB,
+// asigna aquí los nodos que no deben removerse.
+@property (nonatomic, strong, nullable) SCNNode *headHighlightNode;
+@property (nonatomic, strong, nullable) SCNNode *neckHighlightNode;
+@property (nonatomic, strong, nullable) SCNNode *chestHighlightNode;
+// Rotación horizontal por pan del dedo (habilitada por defecto).
+@property (nonatomic) BOOL panRotationEnabled;
+@end
+
 
 // MARK: - Caché simple por UID (sin DRM)
-//
-// Sustituto de KernalCharacterCache-r28.m, sin owner/license/scope.
-// Guarda {uid → GLB bytes + sha256} en ApplicationSupport/FFModelCache/.
-// Memoria en NSCache de 32 MB, disco con límite de 19 MB por archivo
-// (mismo tope que Kernal para prevenir balloons).
 
 @interface FFModelCache : NSObject
 + (instancetype)sharedCache;
-- (nullable NSData *)modelDataForUID:(NSString *)uid sha256:(NSString *_Nullable *_Nullable)outSHA;
+- (nullable NSData *)modelDataForUID:(NSString *)uid
+                              sha256:(NSString *_Nullable *_Nullable)outSHA;
 - (BOOL)storeModelData:(NSData *)data forUID:(NSString *)uid;
 - (void)clearUID:(NSString *)uid;
 - (void)clearAll;
 @end
+
+
+// MARK: - Orquestador (UID → cache|download → parse → install)
+
+typedef NS_ENUM(NSInteger, FFCharacterLoadStage) {
+    FFCharacterLoadStageIdle,
+    FFCharacterLoadStageCacheHit,   // se instaló desde caché
+    FFCharacterLoadStageDownloading,
+    FFCharacterLoadStageInstalling,
+    FFCharacterLoadStageSuccess,    // modelo en pantalla
+    FFCharacterLoadStageError,
+    FFCharacterLoadStageRetrying,
+};
+
+typedef void (^FFCharacterProgress)(FFCharacterLoadStage stage,
+                                    NSString *_Nullable message);
+
+@interface FFCharacterController : NSObject
+// Vista destino: debe tener superview (para que install pase chequeo de window).
+@property (nonatomic, weak) FFCharacter3DView *targetView;
+// Si tu backend necesita cookie de sesión, ponla aquí antes de cargar.
+@property (nonatomic, strong, nullable) NSHTTPCookie *sessionCookie;
+// Factory de URL para un UID+SHA (tú decides el schema del backend).
+// Firma típica: `^NSURL *(NSString *uid, NSString *sha256hex) { return ...; }`
+@property (nonatomic, copy, nullable) NSURL *_Nullable (^urlForUIDAndSHA)(NSString *uid,
+                                                                         NSString *sha256hex);
+@property (nonatomic, copy, nullable) FFCharacterProgress progress;
+
+// Flujo completo:
+//   1. valida UID
+//   2. consulta FFModelCache — si hay, parsea + instala (stage=CacheHit→Success)
+//   3. si no, pide manifest (via `urlForUIDAndSHA`), descarga con SHA256 verify
+//   4. parsea → instala → guarda en caché
+//   5. error transiente → reintenta hasta 3 veces con backoff 2*n segundos
+- (void)loadUID:(NSString *)uid withSHA256:(NSString *)sha256hex;
+
+// Cancela descarga en curso. Deja el modelo instalado si lo hay.
+- (void)cancel;
+@end
+
 
 NS_ASSUME_NONNULL_END
 
