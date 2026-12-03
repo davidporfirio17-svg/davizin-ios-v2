@@ -19,7 +19,9 @@ struct AimScreen: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
+            VStack(spacing: 18) {
+                headerCopy
+                characterStageCard
                 sectionHeader(title: "ZONA DE PRECISIÓN", subtitle: "Selecciona el punto de impacto base")
                 zoneGrid
 
@@ -33,6 +35,155 @@ struct AimScreen: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
+        }
+    }
+
+    private var headerCopy: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Ajusta la zona de apuntado y comprueba el estado del motor.")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(NyxelPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Image(systemName: "iphone")
+                    .font(.system(size: 11))
+                    .foregroundStyle(NyxelPalette.textMuted)
+                Text("iPhone")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(NyxelPalette.textMuted)
+                Text("·")
+                    .foregroundStyle(NyxelPalette.textMuted)
+                Text("iOS \(UIDevice.current.systemVersion)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(NyxelPalette.textMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var characterStageCard: some View {
+        ZStack {
+            // marco
+            RoundedRectangle(cornerRadius: 20)
+                .fill(NyxelPalette.surface.opacity(0.65))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20)
+                        .stroke(NyxelPalette.accent.opacity(0.35), lineWidth: 1)
+                )
+            BlueprintGrid(step: 18, color: NyxelPalette.accent.opacity(0.07))
+                .mask(RoundedRectangle(cornerRadius: 20))
+
+            // glow radial de fondo
+            RadialGradient(
+                colors: [NyxelPalette.accent.opacity(0.22), .clear],
+                center: .center, startRadius: 10, endRadius: 170
+            )
+            .mask(RoundedRectangle(cornerRadius: 20))
+
+            // personaje placeholder (motor NX)
+            CharacterSilhouette()
+                .frame(width: 170, height: 230)
+                .padding(.vertical, 20)
+
+            // órbita decorativa
+            Circle()
+                .stroke(NyxelPalette.accent.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                .frame(width: 280, height: 90)
+                .rotationEffect(.degrees(-6))
+                .scaleEffect(y: 0.35)
+                .offset(y: -40)
+
+            Circle()
+                .stroke(NyxelPalette.accent.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
+                .frame(width: 300, height: 110)
+                .scaleEffect(y: 0.4)
+                .offset(y: 110)
+
+            // labels flotantes de zonas + "balas mágicas"
+            floatingZoneLabel("Cabeza",  active: selectedZone == .head,   at: CGPoint(x: 0.22, y: 0.13))
+            floatingZoneLabel("Cuello",  active: selectedZone == .cuello, at: CGPoint(x: 0.82, y: 0.18))
+            floatingZoneLabel("Drag",    active: selectedZone == .drag,   at: CGPoint(x: 0.85, y: 0.44))
+            floatingZoneLabel("Pecho",   active: selectedZone == .pecho,  at: CGPoint(x: 0.15, y: 0.48))
+            floatingZoneLabel("Balas mágicas", active: false, at: CGPoint(x: 0.78, y: 0.72))
+            floatingZoneLabel("None",    active: false, at: CGPoint(x: 0.5, y: 0.82))
+
+            // pills esquinas (3D LIVE · MOTOR NX)
+            VStack {
+                HStack {
+                    cornerPill("cube.fill", "3D LIVE")
+                    Spacer()
+                    cornerPill("cpu.fill", "MOTOR NX")
+                }
+                Spacer()
+                HStack(alignment: .bottom) {
+                    outfitChip
+                    Spacer()
+                    shortcutsButton
+                }
+            }
+            .padding(12)
+        }
+        .frame(height: 320)
+    }
+
+    private func cornerPill(_ icon: String, _ text: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 9, weight: .bold))
+            Text(text).font(.system(size: 10, weight: .heavy, design: .monospaced)).tracking(1.5)
+        }
+        .foregroundStyle(NyxelPalette.accent)
+        .padding(.horizontal, 9).padding(.vertical, 5)
+        .overlay(Capsule().stroke(NyxelPalette.accent.opacity(0.6), lineWidth: 1))
+        .background(NyxelPalette.accent.opacity(0.08))
+        .clipShape(Capsule())
+    }
+
+    private var outfitChip: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark.seal.fill").font(.system(size: 10)).foregroundStyle(NyxelPalette.success)
+            Text("OUTFIT · NYXEL_FF")
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .tracking(1.5)
+                .foregroundStyle(NyxelPalette.textPrimary)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(NyxelPalette.success.opacity(0.1))
+        .overlay(Capsule().stroke(NyxelPalette.success.opacity(0.45), lineWidth: 1))
+        .clipShape(Capsule())
+    }
+
+    private var shortcutsButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: "arrow.up.right.square.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.white)
+                Text("ATAJOS")
+                    .font(.system(size: 8, weight: .heavy, design: .monospaced))
+                    .tracking(1.2)
+                    .foregroundStyle(.white)
+            }
+            .padding(10)
+            .background(NyxelPalette.accentDeep)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .shadow(color: NyxelPalette.accent.opacity(0.5), radius: 8)
+        }
+    }
+
+    private func floatingZoneLabel(_ text: String, active: Bool, at rel: CGPoint) -> some View {
+        GeometryReader { geo in
+            HStack(spacing: 5) {
+                ZStack {
+                    Circle().fill(active ? NyxelPalette.accent : NyxelPalette.textMuted.opacity(0.4)).frame(width: 7, height: 7)
+                    Circle().stroke(active ? NyxelPalette.accentHi : .clear, lineWidth: 1).frame(width: 13, height: 13)
+                }
+                Text(text)
+                    .font(.system(size: 10, weight: active ? .heavy : .semibold))
+                    .foregroundStyle(active ? NyxelPalette.textPrimary : NyxelPalette.textMuted)
+            }
+            .position(x: geo.size.width * rel.x, y: geo.size.height * rel.y)
         }
     }
 
@@ -210,5 +361,51 @@ private struct PatchDetailSheet: View {
             }
             Spacer()
         }
+    }
+}
+
+/// Silueta placeholder del "personaje del motor NX". Se renderiza con gradientes
+/// y SF Symbols — cuando tengamos el modelo 3D real del Ruok/Sakura de Nyxel,
+/// cambiamos por un SceneKit view igual que hicimos en HOLO.
+struct CharacterSilhouette: View {
+    @State private var pulse: Bool = false
+
+    var body: some View {
+        ZStack {
+            // aura azul
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: [NyxelPalette.accent.opacity(0.35), .clear],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
+                .blur(radius: 18)
+                .scaleEffect(pulse ? 1.05 : 0.95)
+                .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: pulse)
+
+            // silueta
+            Image(systemName: "figure.stand")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [NyxelPalette.accentHi, NyxelPalette.accent, NyxelPalette.accentDeep],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
+                .shadow(color: NyxelPalette.accent.opacity(0.7), radius: 20)
+
+            // overlay vertical líneas
+            VStack(spacing: 2) {
+                ForEach(0..<40, id: \.self) { i in
+                    Rectangle()
+                        .fill(NyxelPalette.accent.opacity(Double.random(in: 0.0...0.25)))
+                        .frame(height: 1)
+                }
+            }
+            .mask(Image(systemName: "figure.stand").resizable().scaledToFit())
+        }
+        .onAppear { pulse = true }
     }
 }
