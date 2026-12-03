@@ -1067,14 +1067,9 @@ class InjectorService {
                     message: "No se pudo restaurar el archivo original. Intenta limpiar de nuevo.")
             }
             guard let restored = readFromContainer(relPath: activeRel, container: container, bundleID: bundleID), restored == original else {
-                NyxelActivityLog.record("Limpieza no confirmada: verificación fallida — primario=\(activeRel)")
+                NyxelActivityLog.record("Limpieza no confirmada: verificación fallida")
                 return InjectorResult(success: false, message: "La restauración no se pudo verificar. El respaldo se conserva; intenta limpiar de nuevo.")
             }
-
-            // Log explícito del primario restaurado (antes no aparecía en el log,
-            // solo los extras se logueaban en restoreExtraPath, y por eso parecía
-            // que solo se limpiaba 1 de 2 cuando en realidad se limpiaban los 2).
-            NyxelActivityLog.record("Multi-clean: restaurado \(activeRel) [primario \(original.count)B]")
 
             UserDefaults.standard.set(restoreDigest(original), forKey: restoreDigestKey(for: game))
             UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
@@ -1095,19 +1090,15 @@ class InjectorService {
             setStoredActivePaths(remaining, for: game)
 
             let extraCount = extrasRestored.count
-            let totalRestored = extraCount + 1
             var message: String
             if !extrasFailed.isEmpty {
                 // Algo no limpio: el usuario DEBE saberlo.
-                message = "Restauración parcial: \(totalRestored) modo(s) limpiados, \(extrasFailed.count) con error. Pulsa Limpiar de nuevo para reintentar."
+                message = "Restauración parcial: \(extraCount + 1) modo(s) limpiados, \(extrasFailed.count) con error. Pulsa Limpiar de nuevo para reintentar."
                 NyxelActivityLog.record("uninject: parcial, fallaron \(extrasFailed.count) extras: \(extrasFailed.joined(separator: ", "))")
-                NyxelActivityLog.record("Multi-clean RESUMEN: \(totalRestored) OK, \(extrasFailed.count) FALLÓ — el usuario debe pulsar Limpiar otra vez")
             } else if extraCount > 0 {
-                message = "Todas las sesiones restauradas (\(totalRestored) archivos). Sesión limpia."
-                NyxelActivityLog.record("Multi-clean RESUMEN: \(totalRestored)/\(totalRestored) archivos restaurados OK — Sesión limpia")
+                message = "Todas las sesiones restauradas (\(extraCount + 1) archivos). Sesión limpia."
             } else {
                 message = "Sesión limpia. Puedes volver a abrir el juego."
-                NyxelActivityLog.record("Clean RESUMEN: 1/1 archivo restaurado OK (\(activeRel)) — Sesión limpia")
             }
             if cameFromLegacyRemoteBackup && !removeLegacyRemoteBackupIfAccessible(container: container, relativePath: backupRel) {
                 message += " Se conservó una copia de respaldo adicional."
