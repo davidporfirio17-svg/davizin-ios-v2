@@ -50,24 +50,27 @@ struct LicenseSheet: View {
             )
             .ignoresSafeArea()
 
-            ScrollView {
-                VStack(spacing: 18) {
-                    logoAndWordmark
-                        .padding(.top, 20)
-                        .padding(.horizontal, 24)
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: 18) {
+                        logoAndWordmark
+                            .padding(.top, 20)
+                            .padding(.horizontal, 24)
+                            .frame(width: geo.size.width)
 
-                    mainCard
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 18)
+                        mainCard
+                            .padding(.horizontal, 18)
+                            .frame(width: geo.size.width)
 
-                    footer
-                        .padding(.top, 8)
-                        .padding(.bottom, 24)
-                        .padding(.horizontal, 24)
+                        footer
+                            .padding(.top, 8)
+                            .padding(.bottom, 24)
+                            .padding(.horizontal, 24)
+                            .frame(width: geo.size.width)
+                    }
                 }
-                .frame(maxWidth: .infinity)
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
         }
         .preferredColorScheme(.dark)
     }
@@ -113,6 +116,7 @@ struct LicenseSheet: View {
             stepper
             stepContent
         }
+        .frame(maxWidth: .infinity)
         .padding(18)
         .background(
             RoundedRectangle(cornerRadius: 22)
