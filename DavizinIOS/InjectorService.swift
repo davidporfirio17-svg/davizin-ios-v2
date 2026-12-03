@@ -940,11 +940,19 @@ class InjectorService {
         guard fm.fileExists(atPath: backupURL.path),
               let backupData = try? Data(contentsOf: backupURL),
               !backupData.isEmpty else {
-            // Sin backup: el archivo pudo haber sido limpiado antes (p.ej. por
-            // una limpieza parcial previa). No hay nada que restaurar. Tratamos
-            // como "ya limpio" para que el tracking se deshaga.
-            NyxelActivityLog.record("Multi-clean: sin backup para \(activeRel), tratando como limpio")
-            return true
+            // Sin backup local: puede ser que ya se restauró antes O que el
+            // backup se perdió. Verificamos el archivo real en el contenedor:
+            //  - Si el archivo NO existe → realmente no hay nada que limpiar.
+            //  - Si el archivo SÍ existe → no podemos saber si es original o
+            //    inyectado, retornar false para que quede en tracking y el
+            //    usuario reciba aviso de "sin respaldo".
+            let fullPath = container + "/" + activeRel
+            if !fm.fileExists(atPath: fullPath) {
+                NyxelActivityLog.record("Multi-clean: sin backup y archivo ausente para \(activeRel), limpio")
+                return true
+            }
+            NyxelActivityLog.record("Multi-clean: sin backup pero archivo presente para \(activeRel) — no se puede verificar, se conserva en tracking")
+            return false
         }
         if let error = writeToContainer(backupData, relPath: activeRel, container: container, bundleID: bundleID) {
             NyxelActivityLog.record("Multi-clean: fallo restaurar \(activeRel): \(error.localizedDescription)")
@@ -1096,7 +1104,11 @@ class InjectorService {
 
             UserDefaults.standard.set(restoreDigest(original), forKey: restoreDigestKey(for: game))
             UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
-            UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
+            // restoreCompletedKey se setea SOLO si no quedaron extras fallidos.
+            // Si quedan, la sesión NO está limpia y el usuario debe reintentar.
+            if extrasFailed.isEmpty {
+                UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
+            }
             do {
                 try fm.removeItem(at: backupURL)
             } catch {
@@ -1143,7 +1155,18 @@ class InjectorService {
            let current = readFromContainer(relPath: activeRel, container: container, bundleID: bundleID),
            restoreDigest(current) == expectedDigest {
             UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
-            clearAllActivePaths(for: game)
+            // Solo quitar del tracking los paths verificadamente restaurados
+            // (primario activeRel + extras que volvieron OK). NO hacer
+            // clearAllActivePaths: si queda algún extra sucio, debe permanecer
+            // en tracking para que el próximo Clean lo retome.
+            var cleanedNow = Set(extrasRestored)
+            cleanedNow.insert(activeRel)
+            let remaining = allPaths.filter { !cleanedNow.contains($0) }
+            setStoredActivePaths(remaining, for: game)
+            if !extrasFailed.isEmpty {
+                NyxelActivityLog.record("Multi-clean RESUMEN: primario ya limpio, \(extrasFailed.count) extras FALLARON — pulsa Limpiar de nuevo")
+                return InjectorResult(success: false, message: "Primario ya estaba limpio, pero \(extrasFailed.count) modo(s) extra con error. Pulsa Limpiar de nuevo.")
+            }
             return InjectorResult(success: true, message: "Sesión ya limpia. Puedes abrir el juego.")
         }
 
@@ -1169,9 +1192,18 @@ class InjectorService {
                 guard !fm.fileExists(atPath: destPath) else {
                     return InjectorResult(success: false, message: "No se pudo completar la limpieza. Intenta de nuevo.")
                 }
-                clearAllActivePaths(for: game)
-                UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
+                // Quitar sólo primario + extras restaurados. Si hay extras
+                // fallidos, dejarlos en tracking para el próximo Clean.
+                var cleanedNow = Set(extrasRestored)
+                cleanedNow.insert(activeRel)
+                let remaining = allPaths.filter { !cleanedNow.contains($0) }
+                setStoredActivePaths(remaining, for: game)
                 UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
+                if !extrasFailed.isEmpty {
+                    NyxelActivityLog.record("Multi-clean RESUMEN: primario borrado, \(extrasFailed.count) extras FALLARON — pulsa Limpiar de nuevo")
+                    return InjectorResult(success: false, message: "Primario limpiado, pero \(extrasFailed.count) modo(s) extra con error. Pulsa Limpiar de nuevo.")
+                }
+                UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
                 return InjectorResult(success: true, message: "Sesión limpia. Puedes volver a abrir el juego.")
             } catch {
                 return InjectorResult(success: false, message: "No se pudo completar la limpieza. Intenta de nuevo.")
