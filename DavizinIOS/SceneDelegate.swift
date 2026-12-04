@@ -24,7 +24,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
 
         // Nyxel v2 UI: puro SwiftUI. El árbol UIKit viejo ya no existe.
-        let rootViewController = UIHostingController(rootView: NyxelV2App())
+        let rootViewController = UIHostingController(rootView: NyxelApp())
         rootViewController.view.backgroundColor = UIColor(red: 0x0B/255, green: 0x0F/255, blue: 0x1A/255, alpha: 1)
 
         window.rootViewController = rootViewController
