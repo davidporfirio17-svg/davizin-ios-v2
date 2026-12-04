@@ -14,10 +14,41 @@ import SwiftUI
 //   SIN .offset(x:) con x!=0, padding horizontal simetrico, maxWidth:.infinity
 //   ANTES de .padding, sombras <= 12, LazyVGrid con GridItem(.flexible()).
 
+private enum NyxelCharacter: String, CaseIterable, Identifiable {
+    case ruok = "Ruok"
+    case fabele = "Fabele"
+    case sakura = "Sakura Golden"
+
+    var id: String { rawValue }
+    var label: String { rawValue }
+    var tagline: String {
+        switch self {
+        case .ruok:   return "Sniper · Precisión"
+        case .fabele: return "Rush · Movilidad"
+        case .sakura: return "Aura · Oro"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .ruok:   return .cyan
+        case .fabele: return .mint
+        case .sakura: return Color(red: 1.0, green: 0.78, blue: 0.2) // gold
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .ruok:   return "scope"
+        case .fabele: return "figure.run"
+        case .sakura: return "sparkles"
+        }
+    }
+}
+
 struct NyxelHome: View {
     var onLogout: () -> Void = {}
 
     @State private var activeTab: HomeTab = .inicio
+    @State private var selectedCharacter: NyxelCharacter = .ruok
 
     enum HomeTab: String, CaseIterable, Identifiable {
         case inicio, estado, recargas
@@ -31,7 +62,7 @@ struct NyxelHome: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     NyxelHomeTopBar(onLogout: onLogout)
-                    NyxelHomeHeroCard()
+                    NyxelHomeHeroCard(selectedCharacter: $selectedCharacter)
                     NyxelHomeGameInfoCard()
                     NyxelHomeTabBar(active: $activeTab)
                 }
@@ -127,6 +158,8 @@ private struct NyxelHomeTopBar: View {
 // Escena nocturna con personaje 3D, chips flotantes y mini-card del skin.
 
 private struct NyxelHomeHeroCard: View {
+    @Binding var selectedCharacter: NyxelCharacter
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             // Fondo escena nocturna
@@ -143,9 +176,9 @@ private struct NyxelHomeHeroCard: View {
                     )
                 )
 
-            // Glow radial superior
+            // Glow radial superior (tintado por personaje)
             RadialGradient(
-                colors: [NyxelPalette.accentSoft(0.28), .clear],
+                colors: [selectedCharacter.tint.opacity(0.28), .clear],
                 center: .top,
                 startRadius: 0,
                 endRadius: 260
@@ -179,23 +212,66 @@ private struct NyxelHomeHeroCard: View {
             // Linea diagonal sutil (chip cabeza -> personaje)
             heroConnectorLines
 
-            // Personaje 3D (centro, bajando)
-            VStack(spacing: 0) {
+            // Personaje 3D (centro, bajando) con glow tintado + badge
+            ZStack {
+                // Soft radial glow detras de la silueta
+                RadialGradient(
+                    colors: [selectedCharacter.tint.opacity(0.45),
+                             selectedCharacter.tint.opacity(0.12),
+                             .clear],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: 150
+                )
+                .frame(height: 260)
+                .frame(maxWidth: 260)
+                .blendMode(.plusLighter)
+
                 Image(systemName: "figure.arms.open")
                     .font(.system(size: 180, weight: .ultraLight))
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [NyxelPalette.accentHi,
-                                     NyxelPalette.accent,
-                                     NyxelPalette.accentDeep],
+                            colors: [selectedCharacter.tint.opacity(0.95),
+                                     selectedCharacter.tint,
+                                     selectedCharacter.tint.opacity(0.65)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    .shadow(color: NyxelPalette.accent.opacity(0.55), radius: 12, x: 0, y: 0)
+                    .shadow(color: selectedCharacter.tint.opacity(0.55), radius: 12, x: 0, y: 0)
+
+                // Badge flotante al costado
+                Image(systemName: selectedCharacter.symbol)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(selectedCharacter.tint)
+                    .padding(8)
+                    .background(Circle().fill(NyxelPalette.deep.opacity(0.85)))
+                    .overlay(Circle().stroke(selectedCharacter.tint.opacity(0.7), lineWidth: 1))
+                    .shadow(color: selectedCharacter.tint.opacity(0.5), radius: 6, x: 0, y: 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 20)
+                    .padding(.trailing, 20)
             }
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.top, 120)
+            .animation(.easeInOut(duration: 0.25), value: selectedCharacter)
+
+            // Nombre del personaje (top, bajo la luna)
+            VStack(spacing: 2) {
+                Text(selectedCharacter.label)
+                    .font(.system(size: 16, weight: .heavy, design: .rounded))
+                    .foregroundStyle(NyxelPalette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(selectedCharacter.tagline)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(NyxelPalette.textMuted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 10)
 
             // Chip CABEZA (top-left)
             partChip(label: "CABEZA", trailing: .check)
@@ -225,10 +301,17 @@ private struct NyxelHomeHeroCard: View {
             shutterButton
                 .frame(maxWidth: .infinity, alignment: .bottomTrailing)
                 .padding(.horizontal, 10)
+                .padding(.bottom, 80)
                 .offset(y: 18)
+
+            // Selector de personaje (fila horizontal al fondo del hero)
+            characterSelector
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 440)
+        .frame(height: 520)
         .overlay(
             RoundedRectangle(cornerRadius: NyxelRadius.lg)
                 .stroke(
@@ -341,6 +424,50 @@ private struct NyxelHomeHeroCard: View {
         .frame(height: 56)
         .frame(maxWidth: 56)
         .shadow(color: Color.black.opacity(0.4), radius: 10, x: 0, y: 4)
+    }
+
+    // Fila horizontal con las 3 cards para elegir personaje activo.
+    private var characterSelector: some View {
+        HStack(spacing: 10) {
+            ForEach(NyxelCharacter.allCases) { char in
+                characterCard(char)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func characterCard(_ char: NyxelCharacter) -> some View {
+        let isActive = (selectedCharacter == char)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                selectedCharacter = char
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: char.symbol)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(char.tint)
+                Text(char.label)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(NyxelPalette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(NyxelPalette.surfaceHi.opacity(0.7))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(isActive ? char.tint : Color.white.opacity(0.08),
+                            lineWidth: isActive ? 2 : 1)
+            )
+            .shadow(color: isActive ? char.tint.opacity(0.35) : .clear,
+                    radius: 8, x: 0, y: 0)
+        }
+        .buttonStyle(.plain)
     }
 }
 
