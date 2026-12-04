@@ -3,7 +3,6 @@ import SwiftUI
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private var bridge: DavizinBridge?
 
     func scene(
         _ scene: UIScene,
@@ -39,18 +38,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     @objc private func handleIntentTriggered() {
-        guard let bridge, let vc = window?.rootViewController as? ViewController,
-              !bridge.currentKey.isEmpty else { return }
-        vc.showOperationScreen()
-        NyxelAutoInjectCoordinator.shared.executeAfterLogin(bridge: bridge, viewController: vc)
+        // La UI SwiftUI (NyxelV2App) consume NyxelAutoAction por sí misma
+        // a través de NyxelAutoInjectCoordinator.shared. No mountamos UIKit.
     }
 
     private func showMainApp(in window: UIWindow) {
         let compatStatus = NyxelSupportPolicy.status.label
         nyxelLog("Scene loading: Compatibility status = \(compatStatus)", level: "INFO")
 
-        // Nyxel v2 UI: puro SwiftUI. UIKit (ViewController) queda archivado
-        // por si queremos volver temporalmente, pero el entry oficial es v2.
+        // Nyxel v2 UI: puro SwiftUI. El árbol UIKit viejo ya no existe.
         let rootViewController = UIHostingController(rootView: NyxelV2App())
         rootViewController.modalPresentationStyle = .fullScreen
         rootViewController.view.backgroundColor = UIColor(red: 0x0B/255, green: 0x0F/255, blue: 0x1A/255, alpha: 1)
@@ -74,12 +70,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let action = actionMap[shortcutItem.type] else { return false }
         NyxelAutoInjectCoordinator.shared.setPending(action)
         NyxelActivityLog.record("Quick Action: \(shortcutItem.type)")
-
-        if let bridge, let vc = window?.rootViewController as? ViewController,
-           !bridge.currentKey.isEmpty {
-            vc.showOperationScreen()
-            NyxelAutoInjectCoordinator.shared.executeAfterLogin(bridge: bridge, viewController: vc)
-        }
         return true
     }
 
@@ -89,12 +79,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
               let action = NyxelAutoAction(rawValue: url.host ?? "") else { return }
         NyxelAutoInjectCoordinator.shared.setPending(action)
         NyxelActivityLog.record("URL scheme recibido: \(url.absoluteString)")
-
-        if let bridge, let vc = window?.rootViewController as? ViewController,
-           !bridge.currentKey.isEmpty {
-            vc.showOperationScreen()
-            NyxelAutoInjectCoordinator.shared.executeAfterLogin(bridge: bridge, viewController: vc)
-        }
     }
 
     func sceneWillResignActive(_ scene: UIScene) {}
