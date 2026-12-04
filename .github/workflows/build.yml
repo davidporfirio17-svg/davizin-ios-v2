@@ -57,8 +57,8 @@ jobs:
             puts "Added NyxelV2 swift: #{relpath}"
           end
 
-          # Nyxel v2 — auto-detect PNG resources (character / holos) en NyxelV2/Resources
-          Dir.glob("DavizinIOS/NyxelV2/Resources/**/*.png").each do |path|
+          # Nyxel v2 — auto-detect PNG / HTML / GLB resources en NyxelV2/Resources
+          Dir.glob("DavizinIOS/NyxelV2/Resources/**/*.{png,html,glb}").each do |path|
             relpath = path.sub(/^DavizinIOS\//, '')
             existing = davizin_group.recursive_children.find { |f|
               f.is_a?(Xcodeproj::Project::Object::PBXFileReference) &&

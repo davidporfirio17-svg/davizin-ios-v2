@@ -1,76 +1,25 @@
 import SwiftUI
 
-// NyxelHome — port fiel al screenshot "APPLE TV" del Kernal real.
-// Jerarquia visual:
-//   1) Top bar: titulo gigante NYXEL+TV (cola cyan) + "iOS 26.5.2" + ellipsis
-//   2) Hero: personaje 3D con chips flotantes (CABEZA / CUELLO / PECHO),
-//      card lateral del skin del arma, boton circular tipo obturador
-//   3) Card "FREE FIRE · INFO DEL JUEGO [OB55]" con chip EN LINEA, sub-card
-//      VERSION EXACTA 1.132.21 y grid 3 col JUGADOR / NIVEL / CLAN
+// NyxelHome — hero ahora es el visor 3D real (rouk3d.html) montado en un
+// WKWebView. Toda la UI interactiva del hero (chips CABEZA/CUELLO/PECHO,
+// luna, galería holo, rotación del personaje, selector Rouk/Fabele/Sakura)
+// la pinta el HTML; aquí solo lo encuadramos.
+//
+// Jerarquía visual:
+//   1) Top bar: titulo NYXEL+TV + "iOS 26.5.2" + ellipsis
+//   2) Hero 3D (Hero3DWebView), 540 pt de alto, esquinas 24
+//   3) Card "FREE FIRE · INFO DEL JUEGO [OB55]"
 //   4) Tab bar inferior: Inicio / Estado / Recargas
 //
 // Reglas de layout (no negociables):
 //   SIN GeometryReader, SIN .frame(width:), SIN .clipped(), SIN modales,
 //   SIN .offset(x:) con x!=0, padding horizontal simetrico, maxWidth:.infinity
-//   ANTES de .padding, sombras <= 12, LazyVGrid con GridItem(.flexible()).
-
-private enum NyxelCharacter: String, CaseIterable, Identifiable {
-    case ruok = "Ruok"
-    case fabele = "Fabele"
-    case sakura = "Sakura Golden"
-
-    var id: String { rawValue }
-    var label: String { rawValue }
-    var tagline: String {
-        switch self {
-        case .ruok:   return "Sniper · Precisión"
-        case .fabele: return "Rush · Movilidad"
-        case .sakura: return "Aura · Oro"
-        }
-    }
-    var tint: Color {
-        switch self {
-        case .ruok:   return .cyan
-        case .fabele: return .mint
-        case .sakura: return Color(red: 1.0, green: 0.78, blue: 0.2) // gold
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .ruok:   return "scope"
-        case .fabele: return "figure.run"
-        case .sakura: return "sparkles"
-        }
-    }
-    var holoAsset: String {
-        switch self {
-        case .ruok:   return "holo_verde"
-        case .fabele: return "holo_fuego"
-        case .sakura: return "holo_halloween"
-        }
-    }
-}
-
-private enum NyxelBodyPart: String, CaseIterable, Identifiable {
-    case cabeza, cuello, pecho
-    var id: String { rawValue }
-    var label: String { rawValue.uppercased() }
-    // Posición aproximada del punto cyan sobre el personaje, como fracción
-    // vertical del hero (height ≈ 520).
-    var dotTop: CGFloat {
-        switch self {
-        case .cabeza: return 150
-        case .cuello: return 205
-        case .pecho:  return 265
-        }
-    }
-}
+//   ANTES de .padding, LazyVGrid con GridItem(.flexible()).
 
 struct NyxelHome: View {
     var onLogout: () -> Void = {}
 
     @State private var activeTab: HomeTab = .inicio
-    @State private var selectedCharacter: NyxelCharacter = .ruok
 
     enum HomeTab: String, CaseIterable, Identifiable {
         case inicio, estado, recargas
@@ -84,7 +33,7 @@ struct NyxelHome: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     NyxelHomeTopBar(onLogout: onLogout)
-                    NyxelHomeHeroCard(selectedCharacter: $selectedCharacter)
+                    NyxelHomeHeroCard()
                     NyxelHomeGameInfoCard()
                     NyxelHomeTabBar(active: $activeTab)
                 }
@@ -97,8 +46,7 @@ struct NyxelHome: View {
 }
 
 // MARK: - Top bar
-// NYXEL (blanco) + EL cola cyan (truco visual: lo renderizo como "NYX" + "EL")
-// Debajo: "iOS 26.5.2". A la derecha: icono de app + boton ellipsis.
+// NYXEL (blanco) + EL cola cyan. Debajo: "iOS 26.5.2". Derecha: icono + ellipsis.
 
 private struct NyxelHomeTopBar: View {
     var onLogout: () -> Void
@@ -177,322 +125,19 @@ private struct NyxelHomeTopBar: View {
 }
 
 // MARK: - Hero card
-// Escena nocturna con personaje 3D, chips flotantes y mini-card del skin.
+// Monta el visor 3D real (rouk3d.html en WKWebView) — toda la interacción
+// (chips, luna, holo gallery, selector de personaje, rotación) la pinta el HTML.
 
 private struct NyxelHomeHeroCard: View {
-    @Binding var selectedCharacter: NyxelCharacter
-    @State private var activePart: NyxelBodyPart? = .cabeza
-
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            // Fondo escena nocturna: navy top -> black bottom
-            RoundedRectangle(cornerRadius: NyxelRadius.lg)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(hex: 0x0A1230),
-                            Color(hex: 0x060A1F),
-                            NyxelPalette.deep
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-
-            // Glow radial superior (tintado por personaje)
-            RadialGradient(
-                colors: [selectedCharacter.tint.opacity(0.28), .clear],
-                center: .top,
-                startRadius: 0,
-                endRadius: 260
-            )
-            .clipShape(RoundedRectangle(cornerRadius: NyxelRadius.lg))
-
-            // Luna dim arriba-centro, ~80pt
-            Image(systemName: "moon.circle.fill")
-                .font(.system(size: 80, weight: .ultraLight))
-                .foregroundStyle(NyxelPalette.textPrimary.opacity(0.25))
-                .frame(maxWidth: .infinity, alignment: .top)
-                .padding(.top, 20)
-
-            // Estrellas - sparkles esparcidas
-            starsLayer
-
-            // Linea diagonal sutil (chip -> personaje), tintada por seleccion
-            heroConnectorLines
-
-            // Personaje real (centro, bajando) con glow tintado
-            ZStack {
-                // Soft radial glow detras del personaje
-                RadialGradient(
-                    colors: [selectedCharacter.tint.opacity(0.45),
-                             selectedCharacter.tint.opacity(0.12),
-                             .clear],
-                    center: .center,
-                    startRadius: 0,
-                    endRadius: 150
-                )
-                .frame(height: 260)
-                .frame(maxWidth: 260)
-                .blendMode(.plusLighter)
-
-                Image("character_hd")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxHeight: 420)
-                    .shadow(color: selectedCharacter.tint.opacity(0.5), radius: 12)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.top, 90)
-            .animation(.easeInOut(duration: 0.25), value: selectedCharacter)
-
-            // Holograma lateral del arma (a la altura de la cadera)
-            Image(selectedCharacter.holoAsset)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(maxWidth: 140, maxHeight: 80)
-                .shadow(color: selectedCharacter.tint.opacity(0.4), radius: 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .padding(.horizontal, 16)
-                .padding(.top, 220)
-                .animation(.easeInOut(duration: 0.25), value: selectedCharacter)
-
-            // Puntos cyan sobre el personaje para la parte activa
-            if let part = activePart {
-                Circle()
-                    .fill(NyxelPalette.accent)
-                    .frame(width: 12, height: 12)
-                    .shadow(color: NyxelPalette.accent.opacity(0.9), radius: 6)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, part.dotTop)
-                    .animation(.easeInOut(duration: 0.2), value: activePart)
-            }
-
-            // Nombre del personaje (top, bajo la luna)
-            VStack(spacing: 2) {
-                Text(selectedCharacter.label)
-                    .font(.system(size: 16, weight: .heavy, design: .rounded))
-                    .foregroundStyle(NyxelPalette.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(selectedCharacter.tagline)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .tracking(0.8)
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.top, 110)
-
-            // Chip CABEZA (top-left)
-            partChip(part: .cabeza)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 14)
-                .padding(.top, 150)
-
-            // Chip CUELLO (middle-right)
-            partChip(part: .cuello)
-                .frame(maxWidth: .infinity, alignment: .topTrailing)
-                .padding(.horizontal, 14)
-                .padding(.top, 210)
-
-            // Chip PECHO (bottom-left)
-            partChip(part: .pecho)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 18)
-                .padding(.top, 310)
-
-            // Boton circular tipo obturador (bottom-right, medio fuera)
-            shutterButton
-                .frame(maxWidth: .infinity, alignment: .bottomTrailing)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 80)
-
-            // Selector de personaje (fila horizontal al fondo del hero)
-            characterSelector
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 540)
-        .overlay(
-            RoundedRectangle(cornerRadius: NyxelRadius.lg)
-                .stroke(
-                    LinearGradient(
-                        colors: [NyxelPalette.accent.opacity(0.5),
-                                 NyxelPalette.accent.opacity(0.08)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-        )
-        .shadow(color: NyxelPalette.accent.opacity(0.18), radius: 10, x: 0, y: 0)
-    }
-
-    // Estrellas (sparkles) esparcidas en el cielo
-    private var starsLayer: some View {
-        ZStack {
-            Image(systemName: "sparkle")
-                .font(.system(size: 8, weight: .regular))
-                .foregroundStyle(NyxelPalette.textPrimary.opacity(0.55))
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.leading, 40)
-                .padding(.top, 36)
-            Image(systemName: "sparkle")
-                .font(.system(size: 6, weight: .regular))
-                .foregroundStyle(NyxelPalette.textPrimary.opacity(0.4))
-                .frame(maxWidth: .infinity, alignment: .topTrailing)
-                .padding(.trailing, 50)
-                .padding(.top, 20)
-            Image(systemName: "sparkle")
-                .font(.system(size: 10, weight: .regular))
-                .foregroundStyle(NyxelPalette.textPrimary.opacity(0.6))
-                .frame(maxWidth: .infinity, alignment: .topTrailing)
-                .padding(.trailing, 80)
-                .padding(.top, 70)
-            Image(systemName: "sparkle")
-                .font(.system(size: 7, weight: .regular))
-                .foregroundStyle(NyxelPalette.textPrimary.opacity(0.45))
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.leading, 90)
-                .padding(.top, 60)
-        }
-    }
-
-    // Lineas diagonales de chip a personaje; cyan intenso si esa parte esta activa
-    private var heroConnectorLines: some View {
-        ZStack {
-            // CABEZA chip (top-left) -> cabeza del personaje
-            Path { p in
-                p.move(to: CGPoint(x: 90, y: 165))
-                p.addLine(to: CGPoint(x: 180, y: 160))
-            }
-            .stroke(connectorColor(.cabeza), lineWidth: activePart == .cabeza ? 1.5 : 1)
-
-            // CUELLO chip (right) -> cuello
-            Path { p in
-                p.move(to: CGPoint(x: 240, y: 225))
-                p.addLine(to: CGPoint(x: 195, y: 215))
-            }
-            .stroke(connectorColor(.cuello), lineWidth: activePart == .cuello ? 1.5 : 1)
-
-            // PECHO chip (left) -> pecho
-            Path { p in
-                p.move(to: CGPoint(x: 90, y: 325))
-                p.addLine(to: CGPoint(x: 180, y: 275))
-            }
-            .stroke(connectorColor(.pecho), lineWidth: activePart == .pecho ? 1.5 : 1)
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .animation(.easeInOut(duration: 0.2), value: activePart)
-    }
-
-    private func connectorColor(_ part: NyxelBodyPart) -> Color {
-        activePart == part
-            ? NyxelPalette.accent.opacity(0.85)
-            : NyxelPalette.textMuted.opacity(0.35)
-    }
-
-    private func partChip(part: NyxelBodyPart) -> some View {
-        let isActive = (activePart == part)
-        return Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                activePart = isActive ? nil : part
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "person.fill")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(isActive ? NyxelPalette.deep : NyxelPalette.accent)
-                Text(part.label)
-                    .font(.system(size: 10,
-                                  weight: isActive ? .heavy : .bold,
-                                  design: .rounded))
-                    .tracking(1.2)
-                    .foregroundStyle(isActive ? NyxelPalette.deep : NyxelPalette.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Image(systemName: isActive ? "checkmark" : "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(isActive ? NyxelPalette.deep : NyxelPalette.textMuted)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                Capsule().fill(isActive
-                               ? NyxelPalette.accent
-                               : NyxelPalette.deep.opacity(0.75))
-            )
-            .overlay(
-                Capsule().stroke(isActive
-                                 ? NyxelPalette.accent
-                                 : NyxelPalette.accent.opacity(0.35),
-                                 lineWidth: 1)
-            )
-            .shadow(color: NyxelPalette.accent.opacity(isActive ? 0.45 : 0.18),
-                    radius: isActive ? 10 : 6, x: 0, y: 0)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var shutterButton: some View {
-        ZStack {
-            Circle()
-                .fill(Color.white)
-            Circle()
-                .stroke(NyxelPalette.accent.opacity(0.45), lineWidth: 2)
-                .padding(4)
-        }
-        .frame(height: 56)
-        .frame(maxWidth: 56)
-        .shadow(color: Color.black.opacity(0.4), radius: 10, x: 0, y: 4)
-    }
-
-    // Fila horizontal con las 3 cards para elegir personaje activo.
-    private var characterSelector: some View {
-        HStack(spacing: 10) {
-            ForEach(NyxelCharacter.allCases) { char in
-                characterCard(char)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func characterCard(_ char: NyxelCharacter) -> some View {
-        let isActive = (selectedCharacter == char)
-        return Button {
-            withAnimation(.easeInOut(duration: 0.25)) {
-                selectedCharacter = char
-            }
-        } label: {
-            VStack(spacing: 4) {
-                Image(systemName: char.symbol)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(char.tint)
-                Text(char.label)
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(NyxelPalette.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-            }
+        Hero3DWebView()
             .frame(maxWidth: .infinity)
-            .frame(height: 56)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(NyxelPalette.surfaceHi.opacity(0.7))
-            )
+            .frame(height: 540)
+            .clipShape(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(isActive ? char.tint : Color.white.opacity(0.08),
-                            lineWidth: isActive ? 2 : 1)
+                RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
             )
-            .shadow(color: isActive ? char.tint.opacity(0.35) : .clear,
-                    radius: 8, x: 0, y: 0)
-        }
-        .buttonStyle(.plain)
     }
 }
 
