@@ -250,7 +250,7 @@ jobs:
           echo "ERROR: No .app found"
           exit 1
         fi
-        BUILD_NUM="6"
+        BUILD_NUM="${GITHUB_RUN_NUMBER}"
         echo "Injecting NyxelBuildNumber=${BUILD_NUM} into $APP/Info.plist"
         /usr/libexec/PlistBuddy -c "Delete :NyxelBuildNumber" "$APP/Info.plist" 2>/dev/null || true
         /usr/libexec/PlistBuddy -c "Add :NyxelBuildNumber string ${BUILD_NUM}" "$APP/Info.plist"
@@ -360,16 +360,16 @@ jobs:
 
         mkdir -p /tmp/Payload
         cp -r "$APP" /tmp/Payload/DavizinIOS.app
-        cd /tmp && zip -r "NyxelExternal_27.2.0_build6.ipa" Payload/
+        cd /tmp && zip -r "NyxelExternal_27.2.0_build${GITHUB_RUN_NUMBER}.ipa" Payload/
 
-        ls -lh "/tmp/NyxelExternal_27.2.0_build6.ipa"
-        unzip -l "/tmp/NyxelExternal_27.2.0_build6.ipa" | head -20
+        ls -lh "/tmp/NyxelExternal_27.2.0_build${GITHUB_RUN_NUMBER}.ipa"
+        unzip -l "/tmp/NyxelExternal_27.2.0_build${GITHUB_RUN_NUMBER}.ipa" | head -20
 
     - name: Upload IPA
       uses: actions/upload-artifact@v4
       with:
-        name: NyxelExternal_27.2.0_build6
-        path: /tmp/NyxelExternal_27.2.0_build6.ipa
+        name: NyxelExternal_27.2.0_build${{ github.run_number }}
+        path: /tmp/NyxelExternal_27.2.0_build${{ github.run_number }}.ipa
         retention-days: 30
 
   build-admin:
