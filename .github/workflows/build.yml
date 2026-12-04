@@ -360,10 +360,10 @@ jobs:
 
         mkdir -p /tmp/Payload
         cp -r "$APP" /tmp/Payload/DavizinIOS.app
-        cd /tmp && zip -r "NyxelExternal_27.2.0_build${GITHUB_RUN_NUMBER}.ipa" Payload/
+        cd /tmp && zip -r "NyxelExternal_27.2.0_build9.ipa" Payload/
 
-        ls -lh "/tmp/NyxelExternal_27.2.0_build${GITHUB_RUN_NUMBER}.ipa"
-        unzip -l "/tmp/NyxelExternal_27.2.0_build${GITHUB_RUN_NUMBER}.ipa" | head -20
+        ls -lh "/tmp/NyxelExternal_27.2.0_build9.ipa"
+        unzip -l "/tmp/NyxelExternal_27.2.0_build9.ipa" | head -20
 
     - name: Upload IPA
       uses: actions/upload-artifact@v4
