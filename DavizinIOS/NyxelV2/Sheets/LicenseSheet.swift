@@ -50,27 +50,31 @@ struct LicenseSheet: View {
             )
             .ignoresSafeArea()
 
-            GeometryReader { geo in
-                ScrollView {
-                    VStack(spacing: 18) {
-                        logoAndWordmark
-                            .padding(.top, 20)
-                            .padding(.horizontal, 24)
-                            .frame(width: geo.size.width)
+            // Fix definitivo overflow (bueno esta vez): el VStack dentro del
+            // ScrollView hereda el ancho del parent cuando le forzamos
+            // .frame(maxWidth: .infinity). Y lo IMPORTANTE: los paddings van
+            // ANTES que .frame, no después, para que no empujen el contenido
+            // fuera del frame. GeometryReader no hace falta.
+            ScrollView {
+                VStack(spacing: 18) {
+                    logoAndWordmark
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 20)
+                        .padding(.horizontal, 24)
 
-                        mainCard
-                            .padding(.horizontal, 18)
-                            .frame(width: geo.size.width)
+                    mainCard
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 18)
 
-                        footer
-                            .padding(.top, 8)
-                            .padding(.bottom, 24)
-                            .padding(.horizontal, 24)
-                            .frame(width: geo.size.width)
-                    }
+                    footer
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                        .padding(.bottom, 24)
+                        .padding(.horizontal, 24)
                 }
-                .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity)
             }
+            .scrollIndicators(.hidden)
         }
         .preferredColorScheme(.dark)
     }
@@ -115,6 +119,7 @@ struct LicenseSheet: View {
         VStack(spacing: 20) {
             stepper
             stepContent
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity)
         .padding(18)
@@ -149,6 +154,7 @@ struct LicenseSheet: View {
             connector(filledFor: 3)
             stepBullet(index: 3, label: "UID FF")
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func stepBullet(index: Int, label: String) -> some View {
