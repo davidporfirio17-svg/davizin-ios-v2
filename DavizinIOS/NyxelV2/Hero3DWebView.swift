@@ -50,6 +50,7 @@ struct Hero3DWebView: UIViewRepresentable {
         }
 
         context.coordinator.webView = webView
+        webView.navigationDelegate = context.coordinator
 
         // Carga el HTML del bundle con la carpeta Resources como base: así los
         // CDN HTTPS y las referencias relativas resuelven bien.
@@ -67,10 +68,48 @@ struct Hero3DWebView: UIViewRepresentable {
 
     // MARK: - Coordinator
 
-    final class Coordinator: NSObject, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         weak var webView: WKWebView?
 
         private static let allowedModels: Set<String> = ["rouk", "sakura", "hiphop"]
+
+        // Hologramas a mostrar en la galería inferior (orden visible).
+        private static let holos: [(id: String, name: String)] = [
+            ("verde",     "Verde Neón"),
+            ("fuego",     "Fuego"),
+            ("halloween", "Halloween"),
+            ("calavera",  "Calavera"),
+            ("sangre",    "Sangre"),
+        ]
+
+        // MARK: - WKNavigationDelegate
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            populateHolos(in: webView)
+        }
+
+        private func populateHolos(in webView: WKWebView) {
+            let payload: [[String: String]] = Coordinator.holos.map { ["id": $0.id, "name": $0.name] }
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else {
+                print("[Hero3DWebView] no pude serializar lista de holos")
+                return
+            }
+            let listJS = "window.NYXEL_setHolos && window.NYXEL_setHolos(\(json));"
+            webView.evaluateJavaScript(listJS, completionHandler: nil)
+
+            for (id, _) in Coordinator.holos {
+                guard let url = Bundle.main.url(forResource: "holo_\(id)", withExtension: "png"),
+                      let data = try? Data(contentsOf: url) else {
+                    print("[Hero3DWebView] holo_\(id).png no encontrado en bundle")
+                    continue
+                }
+                let b64 = data.base64EncodedString()
+                // base64 + "data:image/png;base64," => sin comillas ni backslashes.
+                let js = "window.NYXEL_setHoloImage && window.NYXEL_setHoloImage('\(id)', 'data:image/png;base64,\(b64)');"
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            }
+        }
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
@@ -90,6 +129,10 @@ struct Hero3DWebView: UIViewRepresentable {
             case "haptic":
                 let style = (body["s"] as? String) ?? "light"
                 playHaptic(style: style)
+
+            case "fetchAsset", "fetchPortraitProfile", "fetchOutfitTexture", "inject":
+                // Aún no hay backend / inyección: silencio controlado para no colgar al HTML.
+                print("[nyxel] no-op: \(t)")
 
             default:
                 break
