@@ -134,7 +134,7 @@ final class NyxelAutoInjectCoordinator {
                     DavizinToastCenter.shared.show(title: "Ya se activó", subtitle: mode.displayName, kind: .success)
                     SoundService.shared.playActivationVoice()
                     Self.sendStatusNotification(activated: true, subtitle: mode.displayName)
-                    Self.scheduleBackgroundClean(for: game, delay: 300.0)
+                    Self.scheduleBackgroundClean(for: game, delay: 6.0)
                     Self.openGame(game, from: viewController)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                         NyxelCleanupFlow.cancelReminder()
