@@ -9,12 +9,14 @@ struct NyxelApp: View {
         case license = 0
         case udid = 1
         case uidff = 2
+        case home = 3
 
         var label: String {
             switch self {
             case .license: return "LICENCIA"
             case .udid:    return "UDID"
             case .uidff:   return "UID FF"
+            case .home:    return "HOME"
             }
         }
         var number: String {
@@ -22,6 +24,7 @@ struct NyxelApp: View {
             case .license: return "1"
             case .udid:    return "2"
             case .uidff:   return "3"
+            case .home:    return "4"
             }
         }
     }
@@ -35,17 +38,26 @@ struct NyxelApp: View {
         ZStack {
             NyxelPalette.deep.ignoresSafeArea()
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 24) {
-                    header
-                    stepPills
-                    currentCard
-                    Spacer(minLength: 24)
-                    footer
+            if step == .home {
+                NyxelHome(onLogout: {
+                    license = ""
+                    udid = ""
+                    uidff = ""
+                    step = .license
+                })
+            } else {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 24) {
+                        header
+                        stepPills
+                        currentCard
+                        Spacer(minLength: 24)
+                        footer
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -160,6 +172,7 @@ struct NyxelApp: View {
         case .license: licenseCard
         case .udid:    udidCard
         case .uidff:   uidffCard
+        case .home:    EmptyView()
         }
     }
 
@@ -411,7 +424,9 @@ struct NyxelApp: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            primaryButton(title: "Vincular y entrar", icon: "person.fill") { }
+            primaryButton(title: "Vincular y entrar", icon: "person.fill") {
+                if !uidff.isEmpty { step = .home }
+            }
 
             secondaryButton(title: "Cambiar dispositivo", icon: nil) {
                 step = .udid
