@@ -31,7 +31,9 @@ struct NyxelInput: View {
             .textInputAutocapitalization(autocapitalize ? .characters : .never)
             .autocorrectionDisabled(true)
             .focused($focused)
+            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, NyxelSpacing.lg)
         .padding(.vertical, NyxelSpacing.md + 2)
         .background(

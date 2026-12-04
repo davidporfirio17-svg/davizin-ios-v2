@@ -55,26 +55,30 @@ struct LicenseSheet: View {
             // .frame(maxWidth: .infinity). Y lo IMPORTANTE: los paddings van
             // ANTES que .frame, no después, para que no empujen el contenido
             // fuera del frame. GeometryReader no hace falta.
-            ScrollView {
-                VStack(spacing: 18) {
-                    logoAndWordmark
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 20)
-                        .padding(.horizontal, 24)
+            // Safety-net: contenedor con ancho EXACTO del screen + .clipped()
+            // garantiza que nada pueda renderizarse fuera horizontalmente,
+            // aunque algún hijo intente reclamar más ancho.
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: 18) {
+                        logoAndWordmark
+                            .padding(.top, 20)
+                            .padding(.horizontal, 24)
 
-                    mainCard
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 18)
+                        mainCard
+                            .padding(.horizontal, 18)
 
-                    footer
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 8)
-                        .padding(.bottom, 24)
-                        .padding(.horizontal, 24)
+                        footer
+                            .padding(.top, 8)
+                            .padding(.bottom, 24)
+                            .padding(.horizontal, 24)
+                    }
+                    .frame(width: geo.size.width)
                 }
-                .frame(maxWidth: .infinity)
+                .scrollIndicators(.hidden)
+                .frame(width: geo.size.width)
+                .clipped()
             }
-            .scrollIndicators(.hidden)
         }
         .preferredColorScheme(.dark)
     }
@@ -523,7 +527,7 @@ struct LicenseSheet: View {
             HStack(spacing: 6) {
                 Text("NYXEL").tracking(2)
                 Text("·")
-                Text("v2.0.0 (900)")
+                Text("v2.0.0 (\(Bundle.main.object(forInfoDictionaryKey: "NyxelBuildNumber") as? String ?? "dev"))")
                 Text("·")
                 Text("motor NX-v2")
                     .foregroundStyle(NyxelPalette.accent.opacity(0.7))
