@@ -13,7 +13,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
            url.scheme == "nyxelext",
            let action = NyxelAutoAction(rawValue: url.host ?? "") {
             NyxelAutoInjectCoordinator.shared.setPending(action)
-            NyxelActivityLog.record("URL scheme en launch: \(url.absoluteString)")
         }
 
         if let shortcut = connectionOptions.shortcutItem {
@@ -24,36 +23,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         let window = UIWindow(windowScene: windowScene)
 
-        let splash = SplashViewController()
-        splash.modalPresentationStyle = .fullScreen
-        splash.onFinished = { [weak self] in
-            self?.showMainApp(in: window)
-        }
-
-        window.rootViewController = splash
-        self.window = window
-        window.makeKeyAndVisible()
-
-        NotificationCenter.default.addObserver(self, selector: #selector(handleIntentTriggered), name: .nyxelIntentTriggered, object: nil)
-    }
-
-    @objc private func handleIntentTriggered() {
-        // La UI SwiftUI (NyxelV2App) consume NyxelAutoAction por sí misma
-        // a través de NyxelAutoInjectCoordinator.shared. No mountamos UIKit.
-    }
-
-    private func showMainApp(in window: UIWindow) {
-        let compatStatus = NyxelSupportPolicy.status.label
-        nyxelLog("Scene loading: Compatibility status = \(compatStatus)", level: "INFO")
-
         // Nyxel v2 UI: puro SwiftUI. El árbol UIKit viejo ya no existe.
         let rootViewController = UIHostingController(rootView: NyxelV2App())
-        rootViewController.modalPresentationStyle = .fullScreen
         rootViewController.view.backgroundColor = UIColor(red: 0x0B/255, green: 0x0F/255, blue: 0x1A/255, alpha: 1)
 
-        UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
-            window.rootViewController = rootViewController
-        }
+        window.rootViewController = rootViewController
+        self.window = window
+        window.makeKeyAndVisible()
     }
 
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
@@ -69,7 +45,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ]
         guard let action = actionMap[shortcutItem.type] else { return false }
         NyxelAutoInjectCoordinator.shared.setPending(action)
-        NyxelActivityLog.record("Quick Action: \(shortcutItem.type)")
         return true
     }
 
@@ -78,12 +53,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
               url.scheme == "nyxelext",
               let action = NyxelAutoAction(rawValue: url.host ?? "") else { return }
         NyxelAutoInjectCoordinator.shared.setPending(action)
-        NyxelActivityLog.record("URL scheme recibido: \(url.absoluteString)")
     }
 
     func sceneWillResignActive(_ scene: UIScene) {}
-
-    func sceneDidBecomeActive(_ scene: UIScene) {
-        window?.overrideUserInterfaceStyle = NyxelAppearanceStore.uiStyle
-    }
+    func sceneDidBecomeActive(_ scene: UIScene) {}
 }

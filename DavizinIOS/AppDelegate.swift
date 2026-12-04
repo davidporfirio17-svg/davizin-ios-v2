@@ -18,18 +18,6 @@ import Darwin
     #endif
 }
 
-@_silgen_name("ALGetGrappaToken")
-private func retainGrappaTokenSymbol(
-    _ version: UInt32,
-    _ deviceType: UInt32,
-    _ protocolVersion: UInt32,
-    _ output: UnsafeMutablePointer<UInt8>?,
-    _ maximumLength: Int,
-    _ outputLength: UnsafeMutablePointer<Int>?,
-    _ errorBuffer: UnsafeMutablePointer<CChar>?,
-    _ errorLength: Int
-) -> Int32
-
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(
@@ -37,18 +25,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         nx_deny_attach()
-        NyxelRuntimeGuard.runChecks()
-        // Initialize Nyxel logging and system detection
-        _ = retainGrappaTokenSymbol(0, 0, 0, nil, 0, nil, nil, 0)
         UNUserNotificationCenter.current().delegate = self
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-            NyxelActivityLog.record("Notificaciones: permiso=\(granted ? "sí" : "no")\(error.map { " error: \($0)" } ?? "")")
-        }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         clearLegacyInjectionNotifications()
-        application.logNyxelLaunchInfo()
-        // Precarga el catálogo de items (ropa/banners/pets/...) en background
-        // para que la primera búsqueda de UID resuelva URLs al instante.
-        NyxelItemCatalog.shared.preload()
         return true
     }
 

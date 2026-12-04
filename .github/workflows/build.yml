@@ -24,40 +24,7 @@ jobs:
       with:
         submodules: recursive
 
-    - name: Cache Rust target directory
-      uses: actions/cache@v4
-      with:
-        path: airlift-rust-core/target
-        key: rust-ios-${{ hashFiles('airlift-rust-core/Cargo.lock', 'airlift-rust-core/Cargo.toml', 'airlift-rust-core/src/**') }}
-        restore-keys: rust-ios-
-
-    - name: Build AirLiftFFI transport backend
-      run: |
-        set -euo pipefail
-        rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-        cargo build \
-          --manifest-path airlift-rust-core/Cargo.toml \
-          --release \
-          --target aarch64-apple-ios
-        cargo build \
-          --manifest-path airlift-rust-core/Cargo.toml \
-          --release \
-          --target aarch64-apple-ios-sim
-        test -f airlift-rust-core/target/aarch64-apple-ios/release/libairlift_ffi.a
-        test -f airlift-rust-core/target/aarch64-apple-ios-sim/release/libairlift_ffi.a
-        rm -rf /tmp/airlift /tmp/AirliftFFI.xcframework
-        mkdir -p /tmp/airlift
-        cp airlift-rust-core/target/aarch64-apple-ios/release/libairlift_ffi.a /tmp/airlift/
-        cp airlift-rust-core/include/airlift.h airlift-rust-core/include/module.modulemap /tmp/airlift/
-        xcodebuild -create-xcframework \
-          -library airlift-rust-core/target/aarch64-apple-ios/release/libairlift_ffi.a \
-          -headers airlift-rust-core/include \
-          -library airlift-rust-core/target/aarch64-apple-ios-sim/release/libairlift_ffi.a \
-          -headers airlift-rust-core/include \
-          -output /tmp/AirliftFFI.xcframework
-        cp -R /tmp/AirliftFFI.xcframework /tmp/airlift/
-
-    - name: Add kexploit and mcm_bridge files to Xcode project
+    - name: Add NyxelV2 swift files + opcion_desactivada.m4a to Xcode project
       run: |
         gem install xcodeproj --no-document
         ruby <<'RUBY'
@@ -69,85 +36,9 @@ jobs:
 
           davizin_group = project.main_group["DavizinIOS"] || project.main_group
 
-          # Add kexploit files
-          kexploit_group = davizin_group["kexploit"]
-          if kexploit_group.nil?
-            kexploit_group = davizin_group.new_group("kexploit", "kexploit")
-          end
-
-          Dir.glob("DavizinIOS/kexploit/*.{m,h,c}").sort.each do |file|
-            basename = File.basename(file)
-            next if kexploit_group.files.any? { |f| f.path == basename }
-            file_ref = kexploit_group.new_file(basename)
-            if file.end_with?(".m") || file.end_with?(".c")
-              target.add_file_references([file_ref])
-              puts "Added kexploit: #{basename}"
-            end
-          end
-
-          # Add mcm_bridge.m
-          mcm_file = davizin_group.files.find { |f| f.path.end_with?("mcm_bridge.m") }
-          if mcm_file.nil?
-            mcm_file = davizin_group.new_file("mcm_bridge.m")
-            target.add_file_references([mcm_file])
-            puts "Added mcm_bridge.m"
-          end
-
-          # Add Character3DViewController.swift (visor 3D)
-          c3d = davizin_group.files.find { |f| f.path.end_with?("Character3DViewController.swift") }
-          if c3d.nil?
-            c3d = davizin_group.new_file("Character3DViewController.swift")
-            target.add_file_references([c3d])
-            puts "Added Character3DViewController.swift"
-          end
-
-          # Add Modes3DView.swift (pantalla de Modos basada en el visor 3D)
-          m3d = davizin_group.files.find { |f| f.path.end_with?("Modes3DView.swift") }
-          if m3d.nil?
-            m3d = davizin_group.new_file("Modes3DView.swift")
-            target.add_file_references([m3d])
-            puts "Added Modes3DView.swift"
-          end
-
-          # Add TitaniumPlayerView.swift (pantalla Jugador estilo titanio en WebView)
-          tpv = davizin_group.files.find { |f| f.path.end_with?("TitaniumPlayerView.swift") }
-          if tpv.nil?
-            tpv = davizin_group.new_file("TitaniumPlayerView.swift")
-            target.add_file_references([tpv])
-            puts "Added TitaniumPlayerView.swift"
-          end
-
-          # Add NyxelItemCatalog.swift (resuelve itemID → URL pública del catálogo)
-          nic = davizin_group.files.find { |f| f.path.end_with?("NyxelItemCatalog.swift") }
-          if nic.nil?
-            nic = davizin_group.new_file("NyxelItemCatalog.swift")
-            target.add_file_references([nic])
-            puts "Added NyxelItemCatalog.swift"
-          end
-
-          # Add NyxelStringShield.swift + NyxelCertPinning.swift + NyxelRuntimeGuard.swift
-          ["NyxelStringShield.swift", "NyxelCertPinning.swift", "NyxelRuntimeGuard.swift"].each do |fname|
-            ref = davizin_group.files.find { |f| f.path.end_with?(fname) }
-            if ref.nil?
-              ref = davizin_group.new_file(fname)
-              target.add_file_references([ref])
-              puts "Added #{fname}"
-            end
-          end
-
-          # Add CatalogBrowserView.swift + ShareCardController.swift (pantallas premium)
-          ["CatalogBrowserView.swift", "ShareCardController.swift"].each do |fname|
-            ref = davizin_group.files.find { |f| f.path.end_with?(fname) }
-            if ref.nil?
-              ref = davizin_group.new_file(fname)
-              target.add_file_references([ref])
-              puts "Added #{fname}"
-            end
-          end
-
-          # Add 3D viewer resources (html + glb) to the resources build phase
-          ["rouk3d.html", "rouk.glb", "sakura.glb", "hiphop.glb", "opcion_desactivada.m4a", "nyxel_intro.html", "nyxel_profile.html", "entorno.html", "nyxel_catalog.html", "nyxel_share.html", "nyxel_outfit.html"].each do |res|
-            next if davizin_group.files.any? { |f| f.path.end_with?(res) }
+          # Audio de desactivacion (vive en DavizinIOS/opcion_desactivada.m4a)
+          ["opcion_desactivada.m4a"].each do |res|
+            next if davizin_group.files.any? { |f| f.path && f.path.end_with?(res) }
             ref = davizin_group.new_file(res)
             target.resources_build_phase.add_file_reference(ref)
             puts "Added resource: #{res}"
@@ -155,9 +46,6 @@ jobs:
 
           # Nyxel v2 — auto-detect todos los .swift dentro de DavizinIOS/NyxelV2/**
           Dir.glob("DavizinIOS/NyxelV2/**/*.swift").each do |path|
-            fname = File.basename(path)
-            # Usamos la ruta relativa desde DavizinIOS para evitar colisiones
-            # (p.ej. Components/GlassCard.swift vs otro GlassCard en otro lado).
             relpath = path.sub(/^DavizinIOS\//, '')
             existing = davizin_group.recursive_children.find { |f|
               f.is_a?(Xcodeproj::Project::Object::PBXFileReference) &&
@@ -169,21 +57,9 @@ jobs:
             puts "Added NyxelV2 swift: #{relpath}"
           end
 
-          # Auto-detect and add any holograma images (holo_<id>.png/jpg/jpeg)
-          # colocados en DavizinIOS/. Esto deja que basta con dropear la imagen
-          # con el nombre correcto para que Xcode la empaquete.
-          Dir.glob("DavizinIOS/holo_*.{png,jpg,jpeg,PNG,JPG,JPEG}").each do |path|
-            fname = File.basename(path)
-            next if davizin_group.files.any? { |f| f.path.end_with?(fname) }
-            ref = davizin_group.new_file(fname)
-            target.resources_build_phase.add_file_reference(ref)
-            puts "Added holo asset: #{fname}"
-          end
-
           project.save
           puts "Project saved."
         RUBY
-        ls -la DavizinIOS/kexploit/ DavizinIOS/mcm_bridge.*
 
     - name: Build
       run: |
@@ -202,8 +78,6 @@ jobs:
           ONLY_ACTIVE_ARCH=NO \
           ALWAYS_SEARCH_USER_PATHS=NO \
           BUILD_DIR=/tmp/davizin_build \
-          LIBRARY_SEARCH_PATHS=/tmp/airlift \
-          FRAMEWORK_SEARCH_PATHS=/tmp/airlift \
           OTHER_LDFLAGS='$(inherited) -ld_classic' \
           build > /tmp/build.log 2>&1
         status=$?
@@ -271,48 +145,6 @@ jobs:
         /usr/libexec/PlistBuddy -c "Delete :NyxelBuildNumber" "$APP/Info.plist" 2>/dev/null || true
         /usr/libexec/PlistBuddy -c "Add :NyxelBuildNumber string ${BUILD_NUM}" "$APP/Info.plist"
         /usr/libexec/PlistBuddy -c "Print :NyxelBuildNumber" "$APP/Info.plist"
-
-    - name: Pack resource files into encrypted cache
-      run: |
-        APP=$(find /tmp/davizin_build -name "*.app" -not -path "*/simulator/*" -type d | head -1)
-        if [ -z "$APP" ]; then echo "ERROR: No .app found"; exit 1; fi
-
-        python3 - "$APP" <<'PYEOF'
-        import struct, sys, os
-
-        app_dir = sys.argv[1]
-        key = b"com.apple.containermanagerd.internal.db"
-        key_len = len(key)
-
-        resources = ["asset_catalog.json", "splash_media.mp4", "notify_tone.mp3", "bg_visual.mp4"]
-
-        out = bytearray(b"NXRC")
-        out += struct.pack("<I", len(resources))
-        packed = 0
-
-        for name in resources:
-            path = os.path.join(app_dir, name)
-            if not os.path.exists(path):
-                print(f"WARNING: {name} not found")
-                continue
-            with open(path, "rb") as f:
-                data = bytearray(f.read())
-            for i in range(len(data)):
-                data[i] ^= key[i % key_len]
-            name_bytes = name.encode("utf-8")
-            out += struct.pack("<I", len(name_bytes))
-            out += name_bytes
-            out += struct.pack("<I", len(data))
-            out += bytes(data)
-            os.remove(path)
-            packed += 1
-            print(f"Packed: {name} ({len(data)} bytes)")
-
-        cache_path = os.path.join(app_dir, "runtime.cache")
-        with open(cache_path, "wb") as f:
-            f.write(out)
-        print(f"Created runtime.cache: {len(out)} bytes, {packed} entries")
-        PYEOF
 
     - name: Compute integrity token and clean loose icons
       run: |
