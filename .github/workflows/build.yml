@@ -250,7 +250,7 @@ jobs:
           echo "ERROR: No .app found"
           exit 1
         fi
-        BUILD_NUM="${GITHUB_RUN_NUMBER}"
+        BUILD_NUM="9"
         echo "Injecting NyxelBuildNumber=${BUILD_NUM} into $APP/Info.plist"
         /usr/libexec/PlistBuddy -c "Delete :NyxelBuildNumber" "$APP/Info.plist" 2>/dev/null || true
         /usr/libexec/PlistBuddy -c "Add :NyxelBuildNumber string ${BUILD_NUM}" "$APP/Info.plist"
@@ -368,8 +368,8 @@ jobs:
     - name: Upload IPA
       uses: actions/upload-artifact@v4
       with:
-        name: NyxelExternal_27.2.0_build${{ github.run_number }}
-        path: /tmp/NyxelExternal_27.2.0_build${{ github.run_number }}.ipa
+        name: NyxelExternal_27.2.0_build9
+        path: /tmp/NyxelExternal_27.2.0_build9.ipa
         retention-days: 30
 
   build-admin:
