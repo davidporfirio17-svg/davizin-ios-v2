@@ -29,7 +29,10 @@ struct NyxelApp: View {
         }
     }
 
-    @State private var step: Step = .license
+    // Nyxel v2 es pura GUI de momento — arrancamos directo en .home y saltamos
+    // el wizard (licencia / UDID / UID FF). Cuando armemos el motor real, esto
+    // vuelve a .license.
+    @State private var step: Step = .home
     @State private var license: String = ""
     @State private var udid: String = ""
     @State private var uidff: String = ""

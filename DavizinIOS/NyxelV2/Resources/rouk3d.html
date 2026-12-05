@@ -366,11 +366,10 @@
 </head>
 <body>
 <div class="screen">
-  <div class="head">
-    <div><div class="eyebrow">VISUAL · OUTFIT</div><h1>Elige tu zona</h1></div>
-  </div>
-
-  <form class="portrait-form" id="portraitForm" novalidate>
+  <!-- Head "VISUAL · OUTFIT / Elige tu zona" y el form de UID + region
+       removidos para un look premium minimal. Los nodos del form quedan en
+       el DOM ocultos porque hay handlers que los referencian. -->
+  <form class="portrait-form" id="portraitForm" novalidate hidden style="display:none">
     <input id="portraitUID" type="text" inputmode="numeric" autocomplete="off" maxlength="15" placeholder="UID del jugador" aria-label="UID del jugador">
     <select id="portraitRegion" aria-label="Región del jugador">
       <option value="br">América</option>
@@ -379,7 +378,7 @@
     </select>
     <button>Buscar</button>
   </form>
-  <div class="portrait-meta">
+  <div class="portrait-meta" hidden style="display:none">
     <p id="portraitStatus" role="status"></p>
     <button id="portraitBack" type="button" hidden>Volver a modelos</button>
   </div>

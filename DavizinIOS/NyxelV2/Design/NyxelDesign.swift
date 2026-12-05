@@ -5,13 +5,14 @@ import SwiftUI
 // Todo pasa por aqui: cambiar un token aqui = cambiar toda la app.
 
 enum NyxelPalette {
-    // Fondos (de mas profundo a mas elevado)
-    static let deep       = Color(hex: 0x0B0F1A)  // app background
-    static let surface    = Color(hex: 0x121828)  // card background
-    static let surfaceHi  = Color(hex: 0x1A2238)  // elevated card / modal
-    static let surfaceTop = Color(hex: 0x232B45)  // highest z
+    // Fondos — negro puro premium, sin tinte azul. Las elevaciones son
+    // grises puros que se leen como "glass sobre vidrio".
+    static let deep       = Color(hex: 0x000000)  // app background: puro negro
+    static let surface    = Color(hex: 0x0B0B0D)  // card background
+    static let surfaceHi  = Color(hex: 0x14141A)  // elevated card / modal
+    static let surfaceTop = Color(hex: 0x1C1C24)  // highest z
 
-    // Acento — azul electrico
+    // Acento — azul electrico (uso MUY esporadico; la paleta es monocromo)
     static let accent     = Color(hex: 0x00D4FF)  // cyan brillante
     static let accentHi   = Color(hex: 0x40E5FF)  // highlight
     static let accentDeep = Color(hex: 0x0088CC)  // depth / shadow
@@ -85,21 +86,24 @@ extension Color {
 struct NyxelBackground: View {
     var body: some View {
         ZStack {
-            NyxelPalette.deep.ignoresSafeArea()
-            // Glow suave azul en la esquina superior
+            // Base: negro puro.
+            Color.black.ignoresSafeArea()
+            // Vignette blanca sutilisima en la esquina superior derecha —
+            // simula luz ambiental cayendo sobre vidrio negro (efecto OLED).
             RadialGradient(
-                colors: [NyxelPalette.accentSoft(0.18), .clear],
+                colors: [Color.white.opacity(0.06), .clear],
                 center: .topTrailing,
                 startRadius: 0,
-                endRadius: 420
+                endRadius: 460
             )
             .ignoresSafeArea()
-            // Segundo glow en la inferior izquierda
+            // Reflejo gris opal en la parte inferior central para dar
+            // profundidad sin tinte de color.
             RadialGradient(
-                colors: [NyxelPalette.accentDeep.opacity(0.10), .clear],
-                center: .bottomLeading,
+                colors: [Color.white.opacity(0.03), .clear],
+                center: .bottom,
                 startRadius: 0,
-                endRadius: 380
+                endRadius: 520
             )
             .ignoresSafeArea()
         }
