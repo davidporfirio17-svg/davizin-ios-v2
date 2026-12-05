@@ -459,7 +459,7 @@
 
     <!-- mnav / zone / fbar: elementos ocultos pero preservados en el DOM
          (algunos handlers del código los referencian). -->
-    <div class="mnav" hidden style="display:none">
+    <div class="mnav">
       <button class="marr" id="prevM">‹</button>
       <div id="mdots" class="mdots"></div>
       <button class="marr" id="nextM">›</button>
@@ -720,7 +720,7 @@
 </script>
 <script>
 (function(){
-  var ZLABEL={cuello:'CUELLO',pecho:'PECHO',head:'CABEZA',drag:'DRAG · CABEZA'};
+  var ZLABEL={cuello:'CUELLO',pecho:'PECHO',head:'CABEZA',drag:'DRAG'};
   function detectZone(name){var s=(name||'').toLowerCase();
     if(/drag/.test(s))return 'drag';
     if(/cuello|neck/.test(s))return 'cuello';
