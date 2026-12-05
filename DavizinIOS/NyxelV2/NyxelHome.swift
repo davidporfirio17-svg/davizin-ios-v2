@@ -53,7 +53,6 @@ struct NyxelHome: View {
                             NyxelManualButtons(onInyectarRequest: { showPreflight = true })
                                 .transition(.scale.combined(with: .opacity))
                         }
-                        NyxelShortcutsCard(onInyectar: { showPreflight = true })
                     case .estado:
                         NyxelEstadoView()
                     case .cuenta:
@@ -366,6 +365,24 @@ private struct NyxelHomeTopBar: View {
                 .scaledToFit()
                 .frame(width: 36, height: 36)
                 .accessibilityLabel("Logo NYXEL")
+
+            // Configurar atajos — abre la app Atajos de iOS
+            Button {
+                HapticsService.light()
+                if let url = URL(string: "shortcuts://") {
+                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                }
+            } label: {
+                Image(systemName: "circle.hexagongrid.circle.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .frame(height: 36)
+                    .frame(maxWidth: 36)
+                    .background(Circle().fill(NyxelHomeGlass.fill()))
+                    .overlay(Circle().strokeBorder(NyxelHomeGlass.edge(), lineWidth: 0.8).allowsHitTesting(false))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Configurar atajos")
 
             // Settings (gear) → abre sheet con toggle de modo manual y más
             Button(action: onSettings) {
