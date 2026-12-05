@@ -45,6 +45,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ]
         guard let action = actionMap[shortcutItem.type] else { return false }
         NyxelAutoInjectCoordinator.shared.setPending(action)
+        dispatchSimulated(action)
         return true
     }
 
@@ -53,6 +54,28 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
               url.scheme == "nyxelext",
               let action = NyxelAutoAction(rawValue: url.host ?? "") else { return }
         NyxelAutoInjectCoordinator.shared.setPending(action)
+        dispatchSimulated(action)
+    }
+
+    private func dispatchSimulated(_ action: NyxelAutoAction) {
+        switch action {
+        case .inject:
+            NyxelLogStore.shared.append(.info, "INYECTAR · URL atajo (simulado)")
+            NyxelNotify.activated()
+            NyxelInjectCounter.shared.bump()
+        case .clean:
+            NyxelLogStore.shared.append(.info, "LIMPIAR · URL atajo (simulado)")
+            NyxelNotify.deactivated()
+        case .auto:
+            NyxelLogStore.shared.append(.info, "AUTO · URL atajo (simulado)")
+            NyxelNotify.activated()
+        case .openFF:
+            NyxelLogStore.shared.append(.info, "URL atajo · abrir Free Fire")
+            if let url = URL(string: "freefire://") { UIApplication.shared.open(url) }
+        case .openFFMax:
+            NyxelLogStore.shared.append(.info, "URL atajo · abrir Free Fire Max")
+            if let url = URL(string: "freefiremax://") { UIApplication.shared.open(url) }
+        }
     }
 
     func sceneWillResignActive(_ scene: UIScene) {}
