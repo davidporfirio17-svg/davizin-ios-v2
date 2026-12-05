@@ -1426,7 +1426,7 @@ private struct NyxelShortcutsSheet: View {
                     }
                     .padding(.top, 10)
 
-                    Text("Un tap crea el atajo en la app Atajos. Después lo asignas a la bolita de AssistiveTouch y lo usas sin volver a Nyxel.")
+                    Text("iOS no deja crear el atajo automáticamente. Cada botón abre el editor de Atajos; ahí añades la acción de Nyxel en 2 taps y lo guardas. Después lo asignas a la bolita de AssistiveTouch.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
@@ -1478,18 +1478,16 @@ private struct NyxelShortcutsSheet: View {
             HStack(spacing: 8) {
                 Button {
                     HapticsService.light()
-                    // Abre Atajos con la búsqueda prefiltrada para el intent.
-                    let q = e.siriPhrase.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                    if let url = URL(string: "shortcuts://search?query=\(q)"),
-                       UIApplication.shared.canOpenURL(url) {
+                    // iOS NO deja crear el atajo desde codigo. Lo que hacemos
+                    // es abrir el editor nuevo: el cliente toca "Añadir
+                    // accion" > Apps > Nyxel External > <la accion>.
+                    if let url = URL(string: "shortcuts://create-shortcut") {
                         UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                    } else if let fallback = URL(string: "shortcuts://create-shortcut") {
-                        UIApplication.shared.open(fallback, options: [:], completionHandler: nil)
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "plus.circle.fill").font(.system(size: 12, weight: .bold))
-                        Text("Crear atajo").font(.system(size: 12, weight: .heavy, design: .rounded))
+                        Image(systemName: "arrow.up.right.square.fill").font(.system(size: 12, weight: .bold))
+                        Text("Abrir en Atajos").font(.system(size: 12, weight: .heavy, design: .rounded))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -1556,10 +1554,11 @@ private struct NyxelShortcutsSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("CÓMO").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(2)
                 .foregroundStyle(Color.white.opacity(0.5))
-            step(1, "Toca 'Crear atajo' en cada acción — se abre Atajos con la de Nyxel ya buscada.")
-            step(2, "Guárdala. Repite con las 3 (Abrir, Inyectar, Limpiar).")
-            step(3, "En Accesibilidad → AssistiveTouch → Personalizar menú principal, agrega cada atajo a la bolita.")
-            step(4, "Dentro del juego, toca la bolita y elige la acción. Nyxel actúa sin abrirse.")
+            step(1, "Toca 'Abrir en Atajos'. iOS abre el editor de un atajo nuevo (iOS no deja crearlo solo).")
+            step(2, "Toca 'Añadir acción' → pestaña 'Apps' → 'Nyxel External' → elige Inyectar / Limpiar / Abrir Free Fire.")
+            step(3, "Dale un nombre y guarda. Repite con los 3 atajos.")
+            step(4, "En Accesibilidad → AssistiveTouch → Personalizar menú principal, agrega cada atajo a la bolita.")
+            step(5, "Dentro del juego, toca la bolita y elige la acción. Nyxel actúa sin abrirse.")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
