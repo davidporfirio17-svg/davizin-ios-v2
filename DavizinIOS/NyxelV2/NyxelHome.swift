@@ -210,42 +210,55 @@ private struct NyxelHomeTopBar: View {
     }
 }
 
-// MARK: - Manual buttons (discreto, opt-in)
-// Dos iconitos onyx circulares: ACTIVAR (play) + LIMPIAR (stop) centrados.
-// Discretos: solo icon, tamaño mediano, sin texto grande. Se muestran solo
-// si el usuario activó la opción "Modo manual" en settings — por defecto
-// están ocultos porque la activación va por atajos de iOS.
+// MARK: - Manual buttons (estilo OyeSiri: 2 pills icon+label, opt-in)
+// Dos pills discretos: ACTIVAR (primary) + DESACTIVAR (secondary). Icono +
+// label en mayúsculas. Solo se muestran si el usuario encendió "Modo manual"
+// en los ajustes. Normalmente la activación va por atajos de iOS.
 
 private struct NyxelManualButtons: View {
     @State private var isActive: Bool = false
 
     var body: some View {
-        HStack(spacing: 14) {
-            circleIconButton(icon: "play.fill", prominent: true, isOn: isActive) {
+        HStack(spacing: 10) {
+            actionPill(label: "ACTIVAR", icon: "bolt.fill", primary: true, enabled: !isActive) {
                 let h = UIImpactFeedbackGenerator(style: .medium); h.impactOccurred()
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = true }
             }
-            circleIconButton(icon: "stop.fill", prominent: false, isOn: !isActive) {
+            actionPill(label: "DESACTIVAR", icon: "power", primary: false, enabled: isActive) {
                 let h = UIImpactFeedbackGenerator(style: .light); h.impactOccurred()
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 
-    private func circleIconButton(icon: String, prominent: Bool, isOn: Bool, action: @escaping () -> Void) -> some View {
+    @ViewBuilder
+    private func actionPill(label: String, icon: String, primary: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            ZStack {
-                Circle()
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .bold))
+                Text(label)
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(1.6)
+            }
+            .foregroundStyle(Color.white.opacity(enabled ? 1.0 : 0.38))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 999, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: isOn
-                                ? [Color(hex: 0x1C1C24), Color(hex: 0x08080C)]
-                                : [Color(hex: 0x12121A), Color(hex: 0x030305)],
+                            colors: primary
+                                ? [Color(hex: 0x1C1C24), Color(hex: 0x05050A)]
+                                : [Color(hex: 0x0E0E14), Color(hex: 0x030305)],
                             startPoint: .top, endPoint: .bottom
                         )
                     )
-                Circle()
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 999, style: .continuous)
                     .fill(
                         LinearGradient(
                             colors: [Color.white.opacity(0.12), .clear],
@@ -253,20 +266,16 @@ private struct NyxelManualButtons: View {
                         )
                     )
                     .blendMode(.plusLighter)
-                    .opacity(0.7)
                     .allowsHitTesting(false)
-                Image(systemName: icon)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(isOn ? 1.0 : 0.5))
-                    .offset(x: icon == "play.fill" ? 1 : 0)
-            }
-            .frame(width: 32, height: 32)
-            .overlay(
-                Circle().stroke(Color.white.opacity(isOn ? 0.2 : 0.07), lineWidth: 0.5)
             )
-            .shadow(color: .black.opacity(0.7), radius: 6, x: 0, y: 4)
+            .overlay(
+                RoundedRectangle(cornerRadius: 999, style: .continuous)
+                    .stroke(Color.white.opacity(enabled ? 0.22 : 0.08), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.75), radius: 10, x: 0, y: 6)
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 }
 
