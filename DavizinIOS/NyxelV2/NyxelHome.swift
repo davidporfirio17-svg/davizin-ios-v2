@@ -147,6 +147,11 @@ private struct NyxelSettingsSheet: View {
 private struct NyxelHomeTopBar: View {
     var onLogout: () -> Void
     var onSettings: () -> Void = {}
+    @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
+
+    private var gameEnv: NyxelGameEnv {
+        NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -164,12 +169,15 @@ private struct NyxelHomeTopBar: View {
                         .minimumScaleFactor(0.6)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("iOS 26.5.2")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    Text("iOS 26.5.2")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(NyxelPalette.textMuted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    envPill
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -221,6 +229,42 @@ private struct NyxelHomeTopBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .center)
     }
+
+    private var envPill: some View {
+        Menu {
+            Button {
+                gameEnvRaw = NyxelGameEnv.ffMax.rawValue
+                NyxelLogStore.shared.append(.info, "Entorno seleccionado: Free Fire Max")
+            } label: {
+                Label("Free Fire Max", systemImage: gameEnv == .ffMax ? "checkmark" : "gamecontroller")
+            }
+            Button {
+                gameEnvRaw = NyxelGameEnv.ffNormal.rawValue
+                NyxelLogStore.shared.append(.info, "Entorno seleccionado: Free Fire")
+            } label: {
+                Label("Free Fire", systemImage: gameEnv == .ffNormal ? "checkmark" : "gamecontroller")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Circle().fill(NyxelPalette.success).frame(width: 5, height: 5)
+                Text(gameEnv.short)
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .tracking(0.6)
+                    .foregroundStyle(Color.white.opacity(0.85))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.55))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                Capsule().fill(Color.white.opacity(0.06))
+            )
+            .overlay(
+                Capsule().stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+            )
+        }
+    }
 }
 
 // MARK: - Manual buttons (estilo OyeSiri: 2 pills icon+label, opt-in)
@@ -230,17 +274,38 @@ private struct NyxelHomeTopBar: View {
 
 private struct NyxelManualButtons: View {
     @State private var isActive: Bool = false
+    @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
+
+    private var gameEnv: NyxelGameEnv {
+        NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax
+    }
 
     var body: some View {
-        HStack(spacing: 10) {
-            actionPill(label: "ACTIVAR", icon: "bolt.fill", primary: true, enabled: !isActive) {
-                let h = UIImpactFeedbackGenerator(style: .medium); h.impactOccurred()
-                SoundService.shared.playActivationVoice()
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = true }
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                actionPill(label: "PRE-FIRE", icon: "flame.fill", primary: true, enabled: true) {
+                    HapticsService.light()
+                    SoundService.shared.playClick()
+                    NyxelLogStore.shared.append(.info, "PRE-FIRE · abriendo \(gameEnv.label)")
+                    if let url = URL(string: gameEnv.scheme) {
+                        UIApplication.shared.open(url, options: [:]) { ok in
+                            if !ok {
+                                NyxelLogStore.shared.append(.warn, "No se pudo abrir \(gameEnv.label) (no instalado?)")
+                            }
+                        }
+                    }
+                }
+                actionPill(label: "INYECTAR", icon: "bolt.fill", primary: true, enabled: !isActive) {
+                    HapticsService.medium()
+                    SoundService.shared.playActivationVoice()
+                    NyxelLogStore.shared.append(.info, "INYECTAR · motor NX-v2 (simulado)")
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = true }
+                }
             }
-            actionPill(label: "DESACTIVAR", icon: "power", primary: false, enabled: isActive) {
-                let h = UIImpactFeedbackGenerator(style: .light); h.impactOccurred()
+            actionPill(label: "LIMPIAR", icon: "trash.fill", primary: false, enabled: true) {
+                HapticsService.light()
                 SoundService.shared.playDeactivationVoice()
+                NyxelLogStore.shared.append(.info, "LIMPIAR · asset restaurado (simulado)")
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
             }
         }
@@ -560,15 +625,8 @@ private enum NyxelHomeGlass {
 // Datos interactivos por ahora — se cablean al motor real más tarde.
 
 private struct NyxelCuentaView: View {
-    @State private var logs: [LogEntry] = NyxelCuentaView.defaultLogs
+    @ObservedObject private var store = NyxelLogStore.shared
     @State private var copied: Bool = false
-
-    private static let defaultLogs: [LogEntry] = [
-        .init(time: "4:19", level: .info, text: "Sesión iniciada · licencia ACTIVA"),
-        .init(time: "4:19", level: .info, text: "Dispositivo iPhone18,3 marcado SUPPORTED"),
-        .init(time: "4:19", level: .warn, text: "Motor NX-v2 en modo simulador (sin inyección)"),
-        .init(time: "—",    level: .idle, text: "Esperando acción...")
-    ]
 
     private var buildNumber: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "dev"
@@ -688,13 +746,15 @@ private struct NyxelCuentaView: View {
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .tracking(2)
                     .foregroundStyle(Color.white.opacity(0.85))
-                Text("· \(logs.count)")
+                Text("· \(store.entries.count)")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Color.white.opacity(0.4))
                 Spacer()
                 logAction(icon: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copiado" : "Copiar") {
                     HapticsService.light()
-                    UIPasteboard.general.string = logs.map { "\($0.time) · \($0.level.tag) · \($0.text)" }.joined(separator: "\n")
+                    UIPasteboard.general.string = store.entries
+                        .map { "\($0.time) · \($0.level.rawValue) · \($0.text)" }
+                        .joined(separator: "\n")
                     withAnimation(.easeOut(duration: 0.18)) { copied = true }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                         withAnimation(.easeOut(duration: 0.2)) { copied = false }
@@ -702,11 +762,11 @@ private struct NyxelCuentaView: View {
                 }
                 logAction(icon: "trash", label: "Limpiar") {
                     HapticsService.light()
-                    withAnimation(.easeOut(duration: 0.18)) { logs = [] }
+                    withAnimation(.easeOut(duration: 0.18)) { store.clear() }
                 }
             }
 
-            if logs.isEmpty {
+            if store.entries.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "tray")
                         .font(.system(size: 22, weight: .semibold))
@@ -723,8 +783,8 @@ private struct NyxelCuentaView: View {
                 .padding(.vertical, 18)
             } else {
                 VStack(spacing: 8) {
-                    ForEach(logs) { entry in
-                        logLine(entry: entry)
+                    ForEach(store.entries.suffix(8)) { entry in
+                        logLineFromStore(entry)
                     }
                 }
                 .padding(.top, 4)
@@ -759,11 +819,16 @@ private struct NyxelCuentaView: View {
         .buttonStyle(.plain)
     }
 
-    struct LogEntry: Identifiable {
-        let id = UUID()
-        let time: String
-        let level: LogLevel
-        let text: String
+    private func logLineFromStore(_ entry: NyxelLogStore.Entry) -> some View {
+        let lvl: LogLevel = {
+            switch entry.level {
+            case .info:  return .info
+            case .warn:  return .warn
+            case .error: return .error
+            case .idle:  return .idle
+            }
+        }()
+        return logLine(time: entry.time, level: lvl, text: entry.text)
     }
 
     enum LogLevel { case info, warn, error, idle
@@ -775,18 +840,6 @@ private struct NyxelCuentaView: View {
             case .idle:  return Color.white.opacity(0.35)
             }
         }
-        var tag: String {
-            switch self {
-            case .info: return "INFO"
-            case .warn: return "WARN"
-            case .error: return "ERROR"
-            case .idle: return "IDLE"
-            }
-        }
-    }
-
-    private func logLine(entry: LogEntry) -> some View {
-        logLine(time: entry.time, level: entry.level, text: entry.text)
     }
 
     private func logLine(time: String, level: LogLevel, text: String) -> some View {
