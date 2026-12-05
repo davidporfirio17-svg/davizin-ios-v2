@@ -30,8 +30,8 @@ struct NyxelApp: View {
     }
 
     @State private var step: Step = .license
-    @State private var license: String = ""
-    @State private var udid: String = ""
+    @AppStorage("nyxel_v2_license") private var license: String = ""
+    @AppStorage("nyxel_v2_udid")    private var udid: String = ""
     @State private var uidff: String = ""
 
     var body: some View {
@@ -58,6 +58,11 @@ struct NyxelApp: View {
                     .padding(.vertical, 20)
                     .frame(maxWidth: .infinity)
                 }
+            }
+        }
+        .onAppear {
+            if !license.isEmpty && !udid.isEmpty {
+                step = .home
             }
         }
     }

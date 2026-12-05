@@ -30,7 +30,12 @@ struct NyxelHome: View {
     // por atajos de iOS. Persiste en UserDefaults.
     @AppStorage("nyxel_v2_manual_mode") private var manualMode: Bool = false
     @AppStorage("nyxel_v2_antenna_mode") private var antennaMode: Bool = false
+    @AppStorage("nyxel_v2_hologram") private var hologramEnabled: Bool = true
+    @AppStorage("nyxel_v2_aimbot") private var aimbotEnabled: Bool = true
+    @AppStorage("nyxel_v2_env_confirmed") private var envConfirmed: Bool = false
+    @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
     @State private var showSettings: Bool = false
+    @State private var showEnvPrompt: Bool = false
 
     var body: some View {
         ZStack {
@@ -61,17 +66,129 @@ struct NyxelHome: View {
         .sheet(isPresented: $showSettings) {
             settingsSheet
         }
+        .sheet(isPresented: $showEnvPrompt) {
+            envPromptSheet
+        }
+        .onAppear {
+            if !envConfirmed { showEnvPrompt = true }
+        }
+    }
+
+    @ViewBuilder
+    private var envPromptSheet: some View {
+        if #available(iOS 16.4, *) {
+            NyxelEnvPromptSheet(gameEnvRaw: $gameEnvRaw, envConfirmed: $envConfirmed, isPresented: $showEnvPrompt)
+                .presentationDetents([.fraction(0.5)])
+                .presentationBackground(.black)
+        } else {
+            NyxelEnvPromptSheet(gameEnvRaw: $gameEnvRaw, envConfirmed: $envConfirmed, isPresented: $showEnvPrompt)
+        }
     }
 
     @ViewBuilder
     private var settingsSheet: some View {
         if #available(iOS 16.4, *) {
-            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode)
-                .presentationDetents([.fraction(0.45), .medium])
+            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode, hologramEnabled: $hologramEnabled, aimbotEnabled: $aimbotEnabled)
+                .presentationDetents([.medium, .large])
                 .presentationBackground(.black)
         } else {
-            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode)
+            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode, hologramEnabled: $hologramEnabled, aimbotEnabled: $aimbotEnabled)
         }
+    }
+}
+
+// MARK: - Env prompt sheet (primera vez — Free Fire Max o Normal)
+private struct NyxelEnvPromptSheet: View {
+    @Binding var gameEnvRaw: String
+    @Binding var envConfirmed: Bool
+    @Binding var isPresented: Bool
+    @State private var pick: NyxelGameEnv = .ffMax
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 18) {
+                VStack(spacing: 6) {
+                    Image(systemName: "gamecontroller.fill")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("¿En cuál juegas?")
+                        .font(.system(size: 22, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text("Elige el entorno que usas en tu cuenta. Puedes cambiarlo después desde el topbar.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.top, 20)
+
+                VStack(spacing: 10) {
+                    envOption(.ffMax, title: "Free Fire Max", subtitle: "Versión en HD · recomendada")
+                    envOption(.ffNormal, title: "Free Fire", subtitle: "Versión normal · compatibilidad")
+                }
+
+                Spacer(minLength: 0)
+
+                Button {
+                    HapticsService.light()
+                    gameEnvRaw = pick.rawValue
+                    envConfirmed = true
+                    NyxelLogStore.shared.append(.info, "Entorno confirmado: \(pick.label)")
+                    isPresented = false
+                } label: {
+                    Text("Confirmar")
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(LinearGradient(
+                                    colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)],
+                                    startPoint: .top, endPoint: .bottom))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.24), lineWidth: 0.6)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+        }
+    }
+
+    private func envOption(_ env: NyxelGameEnv, title: String, subtitle: String) -> some View {
+        Button {
+            HapticsService.light()
+            pick = env
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.3), lineWidth: 1).frame(width: 22, height: 22)
+                    if pick == env {
+                        Circle().fill(Color.white).frame(width: 12, height: 12)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
+                }
+                Spacer()
+            }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color(hex: 0x0B0B0D))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(pick == env ? Color.white.opacity(0.32) : Color.white.opacity(0.08), lineWidth: 0.6)
+            )
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -79,40 +196,68 @@ struct NyxelHome: View {
 private struct NyxelSettingsSheet: View {
     @Binding var manualMode: Bool
     @Binding var antennaMode: Bool
+    @Binding var hologramEnabled: Bool
+    @Binding var aimbotEnabled: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 14) {
-                HStack {
-                    Text("AJUSTES").font(.system(size: 13, weight: .heavy, design: .rounded)).tracking(3)
-                        .foregroundStyle(Color.white.opacity(0.95))
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Color.white.opacity(0.6))
-                            .frame(width: 32, height: 32)
-                            .background(Circle().fill(Color(hex: 0x14141A)))
-                    }.buttonStyle(.plain)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 14) {
+                    HStack {
+                        Text("AJUSTES").font(.system(size: 13, weight: .heavy, design: .rounded)).tracking(3)
+                            .foregroundStyle(Color.white.opacity(0.95))
+                        Spacer()
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Color.white.opacity(0.6))
+                                .frame(width: 32, height: 32)
+                                .background(Circle().fill(Color(hex: 0x14141A)))
+                        }.buttonStyle(.plain)
+                    }
+                    .padding(.top, 16)
+
+                    sectionLabel("GENERAL")
+                    toggleRow(
+                        title: "Modo manual",
+                        subtitle: "Muestra botones PRE-FIRE / INYECTAR / LIMPIAR debajo del personaje. Si lo dejas apagado, solo usas atajos.",
+                        isOn: $manualMode
+                    )
+                    toggleRow(
+                        title: "Con antena",
+                        subtitle: "Activa el modo con antena. Al apagarlo, se desactiva sin antena.",
+                        isOn: $antennaMode
+                    )
+
+                    sectionLabel("FUNCIONES").padding(.top, 8)
+                    toggleRow(
+                        title: "Holograma",
+                        subtitle: "Prende o apaga solo el holograma. Independiente del aimbot.",
+                        isOn: $hologramEnabled
+                    )
+                    toggleRow(
+                        title: "Aimbot",
+                        subtitle: aimbotEnabled && !hologramEnabled
+                            ? "Aimbot sin holograma (modo X)."
+                            : "Prende o apaga solo el aimbot. Independiente del holograma.",
+                        isOn: $aimbotEnabled
+                    )
+
+                    Spacer(minLength: 20)
                 }
-                .padding(.top, 16)
-
-                toggleRow(
-                    title: "Modo manual",
-                    subtitle: "Muestra botones de activar/limpiar debajo del personaje. Si lo dejas apagado, solo usas atajos.",
-                    isOn: $manualMode
-                )
-
-                toggleRow(
-                    title: "Con antena",
-                    subtitle: "Activa el modo con antena. Al apagarlo, se desactiva sin antena.",
-                    isOn: $antennaMode
-                )
-
-                Spacer()
+                .padding(.horizontal, 18)
             }
-            .padding(.horizontal, 18)
+        }
+    }
+
+    private func sectionLabel(_ s: String) -> some View {
+        HStack {
+            Text(s)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .tracking(2)
+                .foregroundStyle(Color.white.opacity(0.4))
+            Spacer()
         }
     }
 
