@@ -195,6 +195,67 @@
 
   .holo-section{margin-top:20px}
   .holo-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 12px}
+
+  /* Ventana interactiva grande de preview estilo Apple TV / Kernal — muestra
+     el holograma elegido a tamaño grande, con glow pulsante atrás y tilt 3D
+     cuando se toca. Se actualiza al deslizar el carrusel o tocar una tarjeta. */
+  .holo-preview{position:relative;width:100%;aspect-ratio:16/9;border-radius:22px;
+    overflow:hidden;margin:0 0 14px;background:#070711;
+    border:1px solid rgba(122,92,255,.18);
+    box-shadow:0 22px 56px -28px rgba(122,92,255,.55),
+               inset 0 1px 0 rgba(255,255,255,.04);
+    transform-style:preserve-3d;perspective:900px;
+    transition:transform .35s cubic-bezier(.22,1,.36,1), box-shadow .35s}
+  .holo-preview-glow{position:absolute;inset:-30%;z-index:0;pointer-events:none;
+    background:radial-gradient(60% 60% at 50% 55%,
+      rgba(122,92,255,.42) 0%,
+      rgba(47,182,255,.22) 40%,
+      transparent 72%);
+    filter:blur(28px);
+    animation:holoGlowPulse 4.2s ease-in-out infinite;
+    opacity:.85}
+  @keyframes holoGlowPulse{
+    0%,100%{transform:scale(.95);opacity:.7}
+    50%{transform:scale(1.08);opacity:1}
+  }
+  .holo-preview-stage{position:absolute;inset:0;z-index:1;display:grid;place-items:center;
+    transform:translateZ(0);transition:transform .45s cubic-bezier(.22,1,.36,1)}
+  .holo-preview-img{position:absolute;inset:8% 10%;width:80%;height:84%;
+    object-fit:contain;filter:drop-shadow(0 12px 22px rgba(122,92,255,.55))
+                             drop-shadow(0 0 32px rgba(47,182,255,.25));
+    transition:opacity .35s, transform .45s cubic-bezier(.22,1,.36,1);
+    opacity:0}
+  .holo-preview-img.show{opacity:1}
+  .holo-preview-ph{position:absolute;inset:0;display:grid;place-items:center;
+    font-size:3.4rem;color:rgba(200,215,245,.28);letter-spacing:.3em;
+    text-shadow:0 0 30px rgba(122,92,255,.4)}
+  /* Scanlines sutiles tipo holograma */
+  .holo-preview::before{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+    background:repeating-linear-gradient(180deg,
+      rgba(255,255,255,.028) 0 1px,
+      transparent 1px 3px);
+    mix-blend-mode:screen;opacity:.55}
+  /* Reflejo de brillo superior */
+  .holo-preview::after{content:"";position:absolute;inset:0 0 auto 0;height:42%;z-index:2;pointer-events:none;
+    background:linear-gradient(180deg,rgba(255,255,255,.08),transparent)}
+  .holo-preview-meta{position:absolute;left:0;right:0;bottom:0;z-index:3;
+    padding:10px 14px 12px;
+    background:linear-gradient(180deg,transparent,rgba(5,5,12,.78) 48%);
+    display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+  .holo-preview-name{font-size:.78rem;font-weight:800;letter-spacing:.18em;
+    color:#fff;text-transform:uppercase;line-height:1.15;
+    text-shadow:0 2px 10px rgba(0,0,0,.6)}
+  .holo-preview-id{font-size:.6rem;font-weight:700;letter-spacing:.14em;
+    color:rgba(180,200,240,.6);text-transform:uppercase;font-family:ui-monospace,monospace}
+  .holo-preview.none{border-color:rgba(255,42,58,.28)}
+  .holo-preview.none .holo-preview-glow{
+    background:radial-gradient(60% 60% at 50% 55%,
+      rgba(255,42,58,.4) 0%,
+      rgba(255,80,110,.18) 42%,
+      transparent 72%)}
+  .holo-preview.none .holo-preview-name{color:#ff8ea0}
+  .holo-preview:active{transform:scale(.995)}
+
   .holo-head .lbl{display:flex;align-items:center;gap:10px;font-size:.82rem;font-weight:800;letter-spacing:.22em;color:var(--ink);text-transform:uppercase}
   .holo-head .bar{width:4px;height:17px;border-radius:2px;background:var(--accent-2);box-shadow:0 0 10px rgba(122,92,255,.5)}
   .holo-head .count{font-size:.66rem;font-weight:700;letter-spacing:.14em;color:var(--ink-3)}
@@ -337,6 +398,17 @@
 
   <div class="holo-section">
     <div class="holo-head"><span class="lbl"><span class="bar"></span>Hologramas</span><span class="count" id="holoCount">8 disponibles</span></div>
+    <div class="holo-preview" id="holoPreview">
+      <div class="holo-preview-glow"></div>
+      <div class="holo-preview-stage" id="holoPreviewStage">
+        <img class="holo-preview-img" id="holoPreviewImg" alt="">
+        <div class="holo-preview-ph" id="holoPreviewPh">◇</div>
+      </div>
+      <div class="holo-preview-meta">
+        <span class="holo-preview-name" id="holoPreviewName">Selecciona un holograma</span>
+        <span class="holo-preview-id" id="holoPreviewId"></span>
+      </div>
+    </div>
     <div class="holo-scroll" id="holoScroll"></div>
   </div>
 
@@ -606,6 +678,7 @@
     if(!HOLOS.length){
       if(section)section.style.display='none';
       selectedHolo='';
+      updateHoloPreview('');
       return;
     }
     if(section)section.style.display='';
@@ -700,7 +773,101 @@
       document.getElementById('activate').hidden=true;
     }
     updateActLabel();
+    updateHoloPreview(id);
   }
+
+  // Actualiza la ventana grande de preview con el holo seleccionado.
+  // La imagen es la MISMA que usa la tarjeta (URL remota o dataURL de bundle),
+  // solo que a tamaño grande con glow y scanlines tipo holograma real.
+  function updateHoloPreview(id){
+    var preview=document.getElementById('holoPreview');
+    var img=document.getElementById('holoPreviewImg');
+    var ph=document.getElementById('holoPreviewPh');
+    var name=document.getElementById('holoPreviewName');
+    var idLbl=document.getElementById('holoPreviewId');
+    if(!preview||!img||!name) return;
+    var holo=null;
+    for(var i=0;i<HOLOS.length;i++){if(HOLOS[i].id===id){holo=HOLOS[i];break;}}
+    if(!holo){
+      preview.classList.remove('none');
+      img.classList.remove('show');
+      img.removeAttribute('src');
+      ph.style.display='';
+      ph.textContent='◇';
+      name.textContent='Selecciona un holograma';
+      idLbl.textContent='';
+      return;
+    }
+    if(holo.none){
+      preview.classList.add('none');
+      img.classList.remove('show');
+      img.removeAttribute('src');
+      ph.style.display='';
+      ph.textContent='✕';
+      name.textContent='Sin holograma';
+      idLbl.textContent='NONE';
+      return;
+    }
+    preview.classList.remove('none');
+    name.textContent=holo.name||holo.id;
+    idLbl.textContent=(holo.id||'').toUpperCase();
+    // La URL puede venir directa de arr[i].image O vía NYXEL_setHoloImage
+    // como dataURL. Buscamos primero en un cache interno de dataURLs y si no,
+    // usamos holo.image.
+    var src=(window._nyxelHoloImgs&&window._nyxelHoloImgs[id])||holo.image||'';
+    if(src){
+      ph.style.display='none';
+      img.onload=function(){img.classList.add('show');};
+      img.src=src;
+    } else {
+      img.classList.remove('show');
+      img.removeAttribute('src');
+      ph.style.display='';
+      ph.textContent='◇';
+    }
+  }
+
+  // Cache de imágenes que llegan por NYXEL_setHoloImage (dataURL base64 desde
+  // el bundle). Si el preview ya está mostrando ese holo cuando llega, se
+  // actualiza en caliente.
+  window._nyxelHoloImgs=window._nyxelHoloImgs||{};
+  var _origSetHoloImage=window.NYXEL_setHoloImage;
+  window.NYXEL_setHoloImage=function(holoId,dataUrl){
+    window._nyxelHoloImgs[holoId]=dataUrl;
+    if(typeof _origSetHoloImage==='function'){
+      try{_origSetHoloImage(holoId,dataUrl);}catch(e){}
+    }
+    if(selectedHolo===holoId){updateHoloPreview(holoId);}
+  };
+
+  // Tilt 3D al tocar/mover el dedo encima del preview — pinta sensación de
+  // holograma volumétrico tipo Kernal.
+  (function(){
+    var preview=document.getElementById('holoPreview');
+    var stage=document.getElementById('holoPreviewStage');
+    if(!preview||!stage) return;
+    var raf=0, rx=0, ry=0;
+    function apply(){
+      raf=0;
+      stage.style.transform='rotateX('+rx+'deg) rotateY('+ry+'deg) translateZ(0)';
+    }
+    function schedule(){if(!raf)raf=requestAnimationFrame(apply);}
+    function onMove(e){
+      var r=preview.getBoundingClientRect();
+      var t=(e.touches&&e.touches[0])||e;
+      var x=(t.clientX-r.left)/r.width;
+      var y=(t.clientY-r.top)/r.height;
+      ry=(x-.5)*14;
+      rx=-(y-.5)*10;
+      schedule();
+    }
+    function reset(){rx=0;ry=0;schedule();}
+    preview.addEventListener('pointermove',onMove,{passive:true});
+    preview.addEventListener('pointerleave',reset);
+    preview.addEventListener('pointercancel',reset);
+    preview.addEventListener('touchmove',onMove,{passive:true});
+    preview.addEventListener('touchend',reset);
+  })();
 
   function updateActLabel(){
     var actzone=document.getElementById('actzone');
