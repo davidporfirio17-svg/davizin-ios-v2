@@ -58,29 +58,32 @@
      tipo esmalte piano, borde fino blanco translúcido. Premium, no genérico. */
   .zchip{position:absolute;z-index:5;display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;cursor:pointer;
     font:inherit;font-weight:700;font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:#fff;
-    /* Negro OPACO premium — nada de transparencia que deje pasar el 3D y lo
-       vuelva gris. Solo el reflejo superior ::before le da el matiz glass. */
+    /* Dark glass translúcido — deja ver el personaje detrás pero mantiene
+       legibilidad del texto. backdrop-filter blur fuerte da la sensación
+       de vidrio ahumado. */
     background:
       linear-gradient(180deg,
-        #1a1a22 0%,
-        #0c0c14 50%,
-        #050508 100%);
-    border:0.5px solid rgba(255,255,255,.1);
+        rgba(20,20,28,.42) 0%,
+        rgba(10,10,16,.52) 50%,
+        rgba(4,4,8,.58) 100%);
+    border:0.5px solid rgba(255,255,255,.16);
+    -webkit-backdrop-filter:blur(22px) saturate(1.4);
+    backdrop-filter:blur(22px) saturate(1.4);
     box-shadow:
-      0 20px 42px -20px rgba(0,0,0,.95),
-      0 2px 6px -2px rgba(0,0,0,.7),
-      inset 0 1px 0 rgba(255,255,255,.12),
+      0 18px 38px -18px rgba(0,0,0,.8),
+      0 2px 6px -2px rgba(0,0,0,.5),
+      inset 0 1px 0 rgba(255,255,255,.14),
       inset 0 -1px 0 rgba(255,255,255,.02);
     transition:transform .18s cubic-bezier(.34,1.56,.64,1), background .22s, border-color .22s, box-shadow .22s;
     will-change:transform;
-    text-shadow:0 1px 2px rgba(0,0,0,.7)}
-  /* Reflejo superior tipo esmalte piano negro — sutil, no lava el color. */
+    text-shadow:0 1px 3px rgba(0,0,0,.85)}
+  /* Reflejo superior tipo esmalte piano — sutil. */
   .zchip::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
     background:linear-gradient(180deg,
       rgba(255,255,255,.14) 0%,
       rgba(255,255,255,.02) 22%,
       transparent 42%);
-    opacity:.9}
+    opacity:.85}
   .zchip:active{transform:scale(.94)}
   .zchip .dot{color:rgba(255,255,255,.75);font-size:.58rem;filter:drop-shadow(0 0 4px rgba(255,255,255,.3))}
   .zchip .ar{color:rgba(255,255,255,.5);margin-left:2px;font-size:.88rem;font-weight:600}
@@ -91,15 +94,15 @@
   .zchip.sel{
     background:
       linear-gradient(180deg,
-        #262630 0%,
-        #14141c 50%,
-        #08080e 100%);
-    border-color:rgba(255,255,255,.22);
+        rgba(32,32,42,.56) 0%,
+        rgba(16,16,24,.62) 50%,
+        rgba(6,6,12,.68) 100%);
+    border-color:rgba(255,255,255,.32);
     box-shadow:
-      0 24px 52px -20px rgba(0,0,0,1),
-      0 0 0 1px rgba(255,255,255,.06),
-      inset 0 1px 0 rgba(255,255,255,.22),
-      inset 0 -1px 0 rgba(255,255,255,.03)}
+      0 22px 50px -20px rgba(0,0,0,.95),
+      0 0 0 1px rgba(255,255,255,.08),
+      inset 0 1px 0 rgba(255,255,255,.26),
+      inset 0 -1px 0 rgba(255,255,255,.04)}
   .zchip.sel::before{opacity:1}
   .zchip.sel .dot{color:#fff}
   .zchip.sel .ar{color:#fff}
@@ -436,10 +439,13 @@
     <div id="holoScroll" hidden></div>
   </div>
 
-  <div class="functions">
+  <!-- .functions (OPCIONES + zonePicker + antenaRow + lista + nota) y el
+       panel .actpanel (hold para inyectar) fueron ocultados: en Nyxel v2 el
+       control queda fuera del WebView, lo maneja SwiftUI (botones manuales
+       discretos + atajos). Los nodos siguen en el DOM porque el JS los
+       referencia, pero no se pintan ni roban scroll. -->
+  <div class="functions" hidden style="display:none">
     <div class="fh"><span class="lbl"><span class="bar"></span>Opciones</span><span class="count" id="count"></span></div>
-
-    <!-- Picker limpio: elige zona y marca antena si quieres. Eso ya es el modo. -->
     <div id="zonePicker" class="zone-picker"></div>
     <div id="antenaRow" class="antena-row" hidden>
       <span class="ant-label">Con antena</span>
@@ -449,14 +455,11 @@
       <span class="cp-label">MODO</span>
       <b id="currentModeName">—</b>
     </div>
-
-    <!-- Lista completa colapsable (fallback para modos que no caen en zona + antena). -->
     <button id="listToggle" class="list-toggle" type="button">Ver lista completa</button>
     <div id="list" class="list-collapsed"></div>
     <div class="note">Toca una zona (o una opción) y mantén presionado para preparar el entorno.</div>
   </div>
-
-  <div id="activate" class="actpanel" hidden>
+  <div id="activate" class="actpanel" hidden style="display:none">
     <div class="acthead"><span>Zona · <b id="actzone">—</b></span><span id="actstate">Listo para preparar</span></div>
     <button id="holdbtn" class="hold"><span class="fill" id="holdfill"></span><span class="hl" id="holdlabel">◉ Mantén para inyectar</span></button>
     <div class="actnote" id="actnote">Mantén presionado para preparar el entorno e inyectar</div>

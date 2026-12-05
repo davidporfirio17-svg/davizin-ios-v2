@@ -241,30 +241,30 @@ private struct NyxelManualButtons: View {
                         LinearGradient(
                             colors: isOn
                                 ? [Color(hex: 0x1C1C24), Color(hex: 0x08080C)]
-                                : [Color(hex: 0x14141A), Color(hex: 0x030305)],
+                                : [Color(hex: 0x12121A), Color(hex: 0x030305)],
                             startPoint: .top, endPoint: .bottom
                         )
                     )
                 Circle()
                     .fill(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.14), .clear],
+                            colors: [Color.white.opacity(0.12), .clear],
                             startPoint: .top, endPoint: .center
                         )
                     )
                     .blendMode(.plusLighter)
-                    .opacity(0.8)
+                    .opacity(0.7)
                     .allowsHitTesting(false)
                 Image(systemName: icon)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(isOn ? 1.0 : 0.55))
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(isOn ? 1.0 : 0.5))
                     .offset(x: icon == "play.fill" ? 1 : 0)
             }
-            .frame(width: 42, height: 42)
+            .frame(width: 32, height: 32)
             .overlay(
-                Circle().stroke(Color.white.opacity(isOn ? 0.24 : 0.08), lineWidth: 0.5)
+                Circle().stroke(Color.white.opacity(isOn ? 0.2 : 0.07), lineWidth: 0.5)
             )
-            .shadow(color: .black.opacity(0.85), radius: 10, x: 0, y: 6)
+            .shadow(color: .black.opacity(0.7), radius: 6, x: 0, y: 4)
         }
         .buttonStyle(.plain)
     }
