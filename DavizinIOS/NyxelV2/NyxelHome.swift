@@ -38,6 +38,7 @@ struct NyxelHome: View {
     @State private var showEnvPrompt: Bool = false
     @State private var showExpiryToast: Bool = false
     @State private var showPreflight: Bool = false
+    @State private var showShortcuts: Bool = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -45,7 +46,7 @@ struct NyxelHome: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
-                    NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true })
+                    NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true }, onShortcuts: { showShortcuts = true })
                     switch activeTab {
                     case .inicio:
                         NyxelHomeHeroCard()
@@ -87,6 +88,9 @@ struct NyxelHome: View {
         .sheet(isPresented: $showPreflight) {
             preflightSheet
         }
+        .sheet(isPresented: $showShortcuts) {
+            shortcutsSheet
+        }
         .onAppear {
             if !envConfirmed { showEnvPrompt = true }
             if NyxelLicense.shared.shouldShowExpiryWarning() {
@@ -94,6 +98,17 @@ struct NyxelHome: View {
                     showExpiryToast = true
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var shortcutsSheet: some View {
+        if #available(iOS 16.4, *) {
+            NyxelShortcutsSheet(envRaw: gameEnvRaw, isPresented: $showShortcuts)
+                .presentationDetents([.large])
+                .presentationBackground(.black)
+        } else {
+            NyxelShortcutsSheet(envRaw: gameEnvRaw, isPresented: $showShortcuts)
         }
     }
 
@@ -328,6 +343,7 @@ private struct NyxelSettingsSheet: View {
 private struct NyxelHomeTopBar: View {
     var onLogout: () -> Void
     var onSettings: () -> Void = {}
+    var onShortcuts: () -> Void = {}
     @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
 
     private var gameEnv: NyxelGameEnv {
@@ -366,12 +382,10 @@ private struct NyxelHomeTopBar: View {
                 .frame(width: 36, height: 36)
                 .accessibilityLabel("Logo NYXEL")
 
-            // Configurar atajos — abre la app Atajos de iOS
+            // Configurar atajos — abre sheet con las 3 acciones
             Button {
                 HapticsService.light()
-                if let url = URL(string: "shortcuts://") {
-                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                }
+                onShortcuts()
             } label: {
                 Image(systemName: "circle.hexagongrid.circle.fill")
                     .font(.system(size: 14, weight: .bold))
@@ -1352,6 +1366,216 @@ private struct NyxelShortcutsCard: View {
             .shadow(color: .black.opacity(0.7), radius: 8, x: 0, y: 4)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Shortcuts sheet (configurar atajos para AssistiveTouch)
+
+private struct NyxelShortcutsSheet: View {
+    let envRaw: String
+    @Binding var isPresented: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    private var env: NyxelGameEnv { NyxelGameEnv(rawValue: envRaw) ?? .ffMax }
+
+    private var openEntry: ShortcutEntry {
+        .init(
+            title: "Abrir \(env.label)",
+            subtitle: "Lanza el juego sin salir de Nyxel",
+            icon: "gamecontroller.fill",
+            intent: env == .ffMax ? "NyxelOpenFreeFireMaxIntent" : "NyxelOpenFreeFireIntent",
+            siriPhrase: env == .ffMax ? "Abrir Free Fire Max" : "Abrir Free Fire"
+        )
+    }
+
+    private var injectEntry: ShortcutEntry {
+        .init(title: "Inyectar", subtitle: "Aplica el holograma en el juego", icon: "bolt.fill",
+              intent: "NyxelInjectIntent", siriPhrase: "Inyectar Nyxel")
+    }
+
+    private var cleanEntry: ShortcutEntry {
+        .init(title: "Limpiar", subtitle: "Restaura el asset original", icon: "trash.fill",
+              intent: "NyxelCleanIntent", siriPhrase: "Limpiar Nyxel")
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Circle().fill(Color.white).frame(width: 6, height: 6)
+                                Text("ACCESIBILIDAD")
+                                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                    .tracking(2)
+                                    .foregroundStyle(Color.white.opacity(0.85))
+                            }
+                            Text("Configurar atajos")
+                                .font(.system(size: 28, weight: .heavy, design: .rounded))
+                                .foregroundStyle(.white)
+                        }
+                        Spacer()
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Color.white.opacity(0.6))
+                                .frame(width: 32, height: 32)
+                                .background(Circle().fill(Color(hex: 0x14141A)))
+                        }.buttonStyle(.plain)
+                    }
+                    .padding(.top, 10)
+
+                    Text("Un tap crea el atajo en la app Atajos. Después lo asignas a la bolita de AssistiveTouch y lo usas sin volver a Nyxel.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    shortcutCard(openEntry)
+                    shortcutCard(injectEntry)
+                    shortcutCard(cleanEntry)
+
+                    openAccessibilityButton
+                        .padding(.top, 6)
+
+                    stepGuide
+
+                    Spacer(minLength: 20)
+                }
+                .padding(.horizontal, 18)
+            }
+        }
+    }
+
+    struct ShortcutEntry {
+        let title: String
+        let subtitle: String
+        let icon: String
+        let intent: String
+        let siriPhrase: String
+    }
+
+    @ViewBuilder
+    private func shortcutCard(_ e: ShortcutEntry) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: e.icon)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(e.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text(e.subtitle).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
+                }
+                Spacer()
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    HapticsService.light()
+                    // Abre Atajos con la búsqueda prefiltrada para el intent.
+                    let q = e.siriPhrase.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    if let url = URL(string: "shortcuts://search?query=\(q)"),
+                       UIApplication.shared.canOpenURL(url) {
+                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                    } else if let fallback = URL(string: "shortcuts://create-shortcut") {
+                        UIApplication.shared.open(fallback, options: [:], completionHandler: nil)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus.circle.fill").font(.system(size: 12, weight: .bold))
+                        Text("Crear atajo").font(.system(size: 12, weight: .heavy, design: .rounded))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)], startPoint: .top, endPoint: .bottom))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Text(e.siriPhrase)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.4))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Spacer()
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(NyxelHomeGlass.fill())
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .fill(LinearGradient(colors: [Color.white.opacity(0.08), .clear], startPoint: .top, endPoint: .center))
+                .blendMode(.plusLighter).allowsHitTesting(false)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
+        )
+    }
+
+    private var openAccessibilityButton: some View {
+        Button {
+            HapticsService.light()
+            if let url = URL(string: "App-Prefs:root=ACCESSIBILITY") {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "circle.circle.fill").font(.system(size: 14, weight: .bold))
+                Text("Abrir Accesibilidad → AssistiveTouch").font(.system(size: 13, weight: .heavy, design: .rounded))
+                Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity).frame(height: 48)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.22), lineWidth: 0.6)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var stepGuide: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("CÓMO").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(2)
+                .foregroundStyle(Color.white.opacity(0.5))
+            step(1, "Toca 'Crear atajo' en cada acción — se abre Atajos con la de Nyxel ya buscada.")
+            step(2, "Guárdala. Repite con las 3 (Abrir, Inyectar, Limpiar).")
+            step(3, "En Accesibilidad → AssistiveTouch → Personalizar menú principal, agrega cada atajo a la bolita.")
+            step(4, "Dentro del juego, toca la bolita y elige la acción. Nyxel actúa sin abrirse.")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(Color.white.opacity(0.03)))
+        .overlay(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+    }
+
+    private func step(_ n: Int, _ t: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(n)").font(.system(size: 11, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.white.opacity(0.12)))
+            Text(t).font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
