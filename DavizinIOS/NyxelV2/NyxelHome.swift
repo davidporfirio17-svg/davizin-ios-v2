@@ -29,6 +29,7 @@ struct NyxelHome: View {
     // Opt-in a los botones manuales. Default OFF: la activación normal va
     // por atajos de iOS. Persiste en UserDefaults.
     @AppStorage("nyxel_v2_manual_mode") private var manualMode: Bool = false
+    @AppStorage("nyxel_v2_antenna_mode") private var antennaMode: Bool = false
     @State private var showSettings: Bool = false
 
     var body: some View {
@@ -58,24 +59,25 @@ struct NyxelHome: View {
     @ViewBuilder
     private var settingsSheet: some View {
         if #available(iOS 16.4, *) {
-            NyxelSettingsSheet(manualMode: $manualMode)
-                .presentationDetents([.fraction(0.35), .medium])
+            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode)
+                .presentationDetents([.fraction(0.45), .medium])
                 .presentationBackground(.black)
         } else {
-            NyxelSettingsSheet(manualMode: $manualMode)
+            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode)
         }
     }
 }
 
-// MARK: - Settings sheet (mínimo) — solo el toggle del modo manual por ahora.
+// MARK: - Settings sheet — toggles discretos (modo manual, con antena).
 private struct NyxelSettingsSheet: View {
     @Binding var manualMode: Bool
+    @Binding var antennaMode: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 20) {
+            VStack(spacing: 14) {
                 HStack {
                     Text("AJUSTES").font(.system(size: 13, weight: .heavy, design: .rounded)).tracking(3)
                         .foregroundStyle(Color.white.opacity(0.95))
@@ -89,33 +91,46 @@ private struct NyxelSettingsSheet: View {
                 }
                 .padding(.top, 16)
 
-                VStack(spacing: 0) {
-                    Toggle(isOn: $manualMode) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Modo manual")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                            Text("Muestra botones de activar/limpiar debajo del personaje. Si lo dejas apagado, solo usas atajos.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Color.white.opacity(0.5))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .tint(Color.white)
-                    .padding(14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color(hex: 0x0B0B0D))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
-                    )
-                }
+                toggleRow(
+                    title: "Modo manual",
+                    subtitle: "Muestra botones de activar/limpiar debajo del personaje. Si lo dejas apagado, solo usas atajos.",
+                    isOn: $manualMode
+                )
+
+                toggleRow(
+                    title: "Con antena",
+                    subtitle: "Activa el modo con antena. Al apagarlo, se desactiva sin antena.",
+                    isOn: $antennaMode
+                )
+
                 Spacer()
             }
             .padding(.horizontal, 18)
         }
+    }
+
+    private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Color.white)
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(hex: 0x0B0B0D))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+        )
     }
 }
 

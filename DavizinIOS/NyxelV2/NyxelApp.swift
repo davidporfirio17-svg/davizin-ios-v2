@@ -1,8 +1,8 @@
 import SwiftUI
 
-// NyxelApp — wizard de 3 pasos (LICENCIA → UDID → UID FF).
-// Un unico archivo. Sin modales. Sin GeometryReader. Sin .frame(width:).
-// Padding horizontal SIEMPRE simetrico. maxWidth:.infinity en cada fila.
+// NyxelApp — wizard de 3 pasos (LICENCIA → UDID → HOME).
+// BlackGlass en todo: nada de cyan en botones ni en inputs. Mismo lenguaje
+// visual que NyxelHome.
 
 struct NyxelApp: View {
     enum Step: Int, CaseIterable {
@@ -29,9 +29,6 @@ struct NyxelApp: View {
         }
     }
 
-    // Wizard: licencia → UDID → home. El paso UID FF queda fuera del flujo
-    // (se activa cuando conectemos el motor real); el continuar del UDID
-    // salta directo a .home.
     @State private var step: Step = .license
     @State private var license: String = ""
     @State private var udid: String = ""
@@ -39,7 +36,7 @@ struct NyxelApp: View {
 
     var body: some View {
         ZStack {
-            NyxelPalette.deep.ignoresSafeArea()
+            NyxelAppBlackGlassBackground()
 
             if step == .home {
                 NyxelHome(onLogout: {
@@ -75,7 +72,6 @@ struct NyxelApp: View {
                 .scaledToFit()
                 .frame(width: 72, height: 72)
                 .accessibilityLabel("Logo NYXEL")
-            .shadow(color: NyxelPalette.accent.opacity(0.35), radius: 12, x: 0, y: 0)
             .frame(maxWidth: .infinity, alignment: .center)
 
             Text("NYXEL")
@@ -96,7 +92,7 @@ struct NyxelApp: View {
             Text("ACCESS CONTROL")
                 .font(.system(size: 12, weight: .bold, design: .rounded))
                 .tracking(4)
-                .foregroundStyle(NyxelPalette.accent)
+                .foregroundStyle(Color.white.opacity(0.55))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -119,9 +115,9 @@ struct NyxelApp: View {
         let isCurrent = (s == step)
         let isDone = (s.rawValue < step.rawValue)
         let dotFill: Color = isDone ? NyxelPalette.success
-            : (isCurrent ? NyxelPalette.accent : Color.white.opacity(0.08))
+            : (isCurrent ? Color.white : Color.white.opacity(0.08))
         let dotStroke: Color = isDone ? NyxelPalette.success
-            : (isCurrent ? NyxelPalette.accent : NyxelPalette.border)
+            : (isCurrent ? Color.white.opacity(0.85) : NyxelPalette.border)
         let labelColor: Color = isCurrent ? NyxelPalette.textPrimary
             : (isDone ? NyxelPalette.textSecondary : NyxelPalette.textMuted)
 
@@ -167,7 +163,7 @@ struct NyxelApp: View {
         switch step {
         case .license: licenseCard
         case .udid:    udidCard
-        case .uidff:   uidffCard
+        case .uidff:   EmptyView()
         case .home:    EmptyView()
         }
     }
@@ -214,7 +210,7 @@ struct NyxelApp: View {
                 HStack(spacing: 6) {
                     Image(systemName: "shield.fill")
                         .font(.system(size: 11))
-                        .foregroundStyle(NyxelPalette.accent)
+                        .foregroundStyle(Color.white.opacity(0.65))
                     Text("Tu key se valida de forma segura.")
                         .font(.system(size: 12))
                         .foregroundStyle(NyxelPalette.textSecondary)
@@ -301,7 +297,7 @@ struct NyxelApp: View {
                         .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
                 }
-                .foregroundStyle(NyxelPalette.accent)
+                .foregroundStyle(Color.white.opacity(0.75))
             }
             .frame(maxWidth: .infinity, alignment: .center)
 
@@ -313,7 +309,6 @@ struct NyxelApp: View {
             )
 
             primaryButton(title: "Verificar y entrar", icon: "shield.fill") {
-                // Salta UID FF — esa pantalla queda fuera del flujo de v2 por ahora.
                 if !udid.isEmpty { step = .home }
             }
 
@@ -326,115 +321,9 @@ struct NyxelApp: View {
             HStack(alignment: .top, spacing: 6) {
                 Image(systemName: "shield.fill")
                     .font(.system(size: 11))
-                    .foregroundStyle(NyxelPalette.accent)
+                    .foregroundStyle(Color.white.opacity(0.65))
                     .padding(.top, 2)
                 Text("El UDID se envia al Estudio solo para aprobar tu dispositivo. No se muestra en la interfaz.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 4)
-        }
-    }
-
-    // MARK: UID FF card
-
-    private var uidffCard: some View {
-        cardShell {
-            Text("Vinculacion de la cuenta de Free Fire")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
-                .foregroundStyle(NyxelPalette.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text("Introduce el UID de tu cuenta de Free Fire. Lo usamos para identificarte con el Estudio y cargar tu outfit en el servidor correcto.")
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(NyxelPalette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text("UID DE FREE FIRE")
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .tracking(1.6)
-                .foregroundStyle(NyxelPalette.textMuted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
-
-            inputRow(
-                icon: "number",
-                placeholder: "UID de Free Fire",
-                text: $uidff,
-                trailing: AnyView(pasteButton(for: $uidff))
-            )
-
-            // Region chip
-            HStack(spacing: 10) {
-                Image(systemName: "globe")
-                    .font(.system(size: 13))
-                    .foregroundStyle(NyxelPalette.accent)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("REGION DE LA CUENTA")
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
-                        .tracking(1.4)
-                        .foregroundStyle(NyxelPalette.textMuted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text("Automatica  ·  se detecta al vincular")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(NyxelPalette.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(NyxelPalette.success)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .background(
-                RoundedRectangle(cornerRadius: NyxelRadius.md)
-                    .fill(NyxelPalette.surfaceHi)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: NyxelRadius.md)
-                    .stroke(NyxelPalette.border, lineWidth: 1)
-            )
-
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 11))
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .padding(.top, 2)
-                Text("Al vincular se prueba la cuenta en los servidores BR, SG e IND y se usa el correcto.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            primaryButton(title: "Vincular y entrar", icon: "person.fill") {
-                if !uidff.isEmpty { step = .home }
-            }
-
-            secondaryButton(title: "Cambiar dispositivo", icon: nil) {
-                step = .udid
-            }
-
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "shield.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(NyxelPalette.accent)
-                    .padding(.top, 2)
-                Text("El UID se guarda cifrado en este iPhone y se envia al Estudio solo para cargar tu outfit.")
                     .font(.system(size: 12))
                     .foregroundStyle(NyxelPalette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -456,13 +345,26 @@ struct NyxelApp: View {
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: NyxelRadius.lg)
-                .fill(NyxelPalette.surface)
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .fill(NyxelAppGlass.fill())
         )
         .overlay(
-            RoundedRectangle(cornerRadius: NyxelRadius.lg)
-                .stroke(NyxelPalette.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.08), .clear],
+                        startPoint: .top, endPoint: .center
+                    )
+                )
+                .blendMode(.plusLighter)
+                .allowsHitTesting(false)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .strokeBorder(NyxelAppGlass.edge(), lineWidth: 1)
+                .allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
     }
 
     // MARK: Input row
@@ -471,7 +373,7 @@ struct NyxelApp: View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(NyxelPalette.accent)
+                .foregroundStyle(Color.white.opacity(0.75))
 
             TextField("", text: text, prompt: Text(placeholder).foregroundColor(NyxelPalette.textMuted))
                 .font(.system(size: 14, weight: .medium))
@@ -488,12 +390,12 @@ struct NyxelApp: View {
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .center)
         .background(
-            RoundedRectangle(cornerRadius: NyxelRadius.md)
-                .fill(NyxelPalette.surfaceHi)
+            RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                .fill(Color(hex: 0x0B0B0D))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: NyxelRadius.md)
-                .stroke(NyxelPalette.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 0.8)
         )
     }
 
@@ -506,16 +408,16 @@ struct NyxelApp: View {
             Text("PEGAR")
                 .font(.system(size: 11, weight: .bold, design: .rounded))
                 .tracking(1)
-                .foregroundStyle(NyxelPalette.accent)
+                .foregroundStyle(Color.white.opacity(0.85))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(
-                    RoundedRectangle(cornerRadius: 999)
-                        .fill(NyxelPalette.accentSoft(0.14))
+                    RoundedRectangle(cornerRadius: 999, style: .continuous)
+                        .fill(Color.white.opacity(0.06))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 999)
-                        .stroke(NyxelPalette.accent.opacity(0.5), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 999, style: .continuous)
+                        .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
                 )
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -523,7 +425,7 @@ struct NyxelApp: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: Buttons
+    // MARK: Buttons (BlackGlass — mismo lenguaje que los pills ACTIVAR/DESACTIVAR)
 
     private func primaryButton(title: String, icon: String?, action: @escaping () -> Void = {}) -> some View {
         Button(action: action) {
@@ -537,14 +439,34 @@ struct NyxelApp: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
-            .foregroundStyle(Color.black)
+            .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity, alignment: .center)
             .frame(height: 54)
             .background(
-                RoundedRectangle(cornerRadius: NyxelRadius.md)
-                    .fill(NyxelPalette.accent)
+                RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
             )
-            .shadow(color: NyxelPalette.accent.opacity(0.35), radius: 10, x: 0, y: 0)
+            .overlay(
+                RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.14), .clear],
+                            startPoint: .top, endPoint: .center
+                        )
+                    )
+                    .blendMode(.plusLighter)
+                    .allowsHitTesting(false)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                    .stroke(Color.white.opacity(0.24), lineWidth: 0.6)
+            )
+            .shadow(color: .black.opacity(0.8), radius: 12, x: 0, y: 6)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .center)
@@ -563,16 +485,21 @@ struct NyxelApp: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }
-            .foregroundStyle(NyxelPalette.accent)
+            .foregroundStyle(Color.white.opacity(0.85))
             .frame(maxWidth: .infinity, alignment: .center)
             .frame(height: 48)
             .background(
-                RoundedRectangle(cornerRadius: NyxelRadius.md)
-                    .fill(NyxelPalette.accentSoft(0.08))
+                RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: 0x0E0E14), Color(hex: 0x030305)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: NyxelRadius.md)
-                    .stroke(NyxelPalette.accent.opacity(0.55), lineWidth: 1)
+                RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
             )
         }
         .buttonStyle(.plain)
@@ -589,12 +516,12 @@ struct NyxelApp: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .frame(height: 42)
                 .background(
-                    RoundedRectangle(cornerRadius: NyxelRadius.md)
-                        .fill(NyxelPalette.surfaceHi)
+                    RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                        .fill(Color(hex: 0x0B0B0D))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: NyxelRadius.md)
-                        .stroke(NyxelPalette.border, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: NyxelRadius.md, style: .continuous)
+                        .stroke(Color.white.opacity(0.10), lineWidth: 0.6)
                 )
         }
         .buttonStyle(.plain)
@@ -624,5 +551,46 @@ struct NyxelApp: View {
 
     private var buildNumber: String {
         (Bundle.main.object(forInfoDictionaryKey: "NyxelBuildNumber") as? String) ?? "dev"
+    }
+}
+
+// MARK: - BlackGlass helpers para el wizard (espejo de NyxelHomeGlass)
+
+private enum NyxelAppGlass {
+    static func fill() -> LinearGradient {
+        LinearGradient(stops: [
+            .init(color: Color(hex: 0x1C1C24), location: 0),
+            .init(color: Color(hex: 0x0B0B0D), location: 0.35),
+            .init(color: Color(hex: 0x020203), location: 0.75),
+            .init(color: Color(hex: 0x101216), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+    }
+    static func edge() -> LinearGradient {
+        LinearGradient(stops: [
+            .init(color: Color.white.opacity(0.55), location: 0),
+            .init(color: Color.white.opacity(0.14), location: 0.5),
+            .init(color: Color.white.opacity(0.32), location: 1)
+        ], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+private struct NyxelAppBlackGlassBackground: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            LinearGradient(stops: [
+                .init(color: .black, location: 0),
+                .init(color: Color(hex: 0x16181C), location: 0.19),
+                .init(color: Color(hex: 0x363940), location: 0.205),
+                .init(color: Color(hex: 0x101114), location: 0.24),
+                .init(color: .black, location: 0.43),
+                .init(color: Color(hex: 0x0B0C0E), location: 0.76),
+                .init(color: Color(hex: 0x2C2F35), location: 0.79),
+                .init(color: .black, location: 0.90)
+            ], startPoint: .topTrailing, endPoint: .bottomLeading)
+            RadialGradient(colors: [Color.white.opacity(0.09), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
