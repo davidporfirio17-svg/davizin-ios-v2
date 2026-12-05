@@ -57,29 +57,29 @@
   /* Chips estilo onyx glass — negro brillante profundo con reflejo superior
      tipo esmalte piano, borde fino blanco translúcido. Premium, no genérico. */
   .zchip{position:absolute;z-index:5;display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;cursor:pointer;
-    font:inherit;font-weight:700;font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.96);
+    font:inherit;font-weight:700;font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:#fff;
+    /* Negro OPACO premium — nada de transparencia que deje pasar el 3D y lo
+       vuelva gris. Solo el reflejo superior ::before le da el matiz glass. */
     background:
       linear-gradient(180deg,
-        rgba(28,28,38,.78) 0%,
-        rgba(14,14,22,.88) 42%,
-        rgba(6,6,12,.92) 100%);
-    border:0.5px solid rgba(255,255,255,.14);
-    -webkit-backdrop-filter:blur(28px) saturate(1.5);backdrop-filter:blur(28px) saturate(1.5);
+        #1a1a22 0%,
+        #0c0c14 50%,
+        #050508 100%);
+    border:0.5px solid rgba(255,255,255,.1);
     box-shadow:
-      0 18px 40px -20px rgba(0,0,0,.85),
-      0 2px 6px -2px rgba(0,0,0,.5),
-      inset 0 1px 0 rgba(255,255,255,.14),
-      inset 0 -1px 0 rgba(255,255,255,.03);
+      0 20px 42px -20px rgba(0,0,0,.95),
+      0 2px 6px -2px rgba(0,0,0,.7),
+      inset 0 1px 0 rgba(255,255,255,.12),
+      inset 0 -1px 0 rgba(255,255,255,.02);
     transition:transform .18s cubic-bezier(.34,1.56,.64,1), background .22s, border-color .22s, box-shadow .22s;
     will-change:transform;
-    text-shadow:0 1px 2px rgba(0,0,0,.6)}
-  /* Reflejo superior tipo esmalte piano — el toque que diferencia onyx glass
-     de "fondo negro genérico". */
+    text-shadow:0 1px 2px rgba(0,0,0,.7)}
+  /* Reflejo superior tipo esmalte piano negro — sutil, no lava el color. */
   .zchip::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
     background:linear-gradient(180deg,
-      rgba(255,255,255,.22) 0%,
-      rgba(255,255,255,.04) 28%,
-      transparent 48%);
+      rgba(255,255,255,.14) 0%,
+      rgba(255,255,255,.02) 22%,
+      transparent 42%);
     opacity:.9}
   .zchip:active{transform:scale(.94)}
   .zchip .dot{color:rgba(255,255,255,.75);font-size:.58rem;filter:drop-shadow(0 0 4px rgba(255,255,255,.3))}
@@ -91,15 +91,15 @@
   .zchip.sel{
     background:
       linear-gradient(180deg,
-        rgba(44,44,56,.85) 0%,
-        rgba(20,20,30,.92) 42%,
-        rgba(8,8,16,.95) 100%);
-    border-color:rgba(255,255,255,.3);
+        #262630 0%,
+        #14141c 50%,
+        #08080e 100%);
+    border-color:rgba(255,255,255,.22);
     box-shadow:
-      0 22px 50px -20px rgba(0,0,0,.9),
-      0 0 0 1px rgba(255,255,255,.08),
-      inset 0 1px 0 rgba(255,255,255,.28),
-      inset 0 -1px 0 rgba(255,255,255,.04)}
+      0 24px 52px -20px rgba(0,0,0,1),
+      0 0 0 1px rgba(255,255,255,.06),
+      inset 0 1px 0 rgba(255,255,255,.22),
+      inset 0 -1px 0 rgba(255,255,255,.03)}
   .zchip.sel::before{opacity:1}
   .zchip.sel .dot{color:#fff}
   .zchip.sel .ar{color:#fff}
@@ -393,10 +393,8 @@
     <div class="vignette"></div>
     <div id="vload" class="vload"><div><div class="spin"></div><div>Cargando modelo 3D…</div></div></div>
 
-    <div class="topbar">
-      <span class="tpill"><span class="ld"></span><b>LIVE</b></span>
-      <span class="tpill"><b>CHARACTER</b></span>
-    </div>
+    <!-- GUI minimal: topbar LIVE/CHARACTER, mnav dots, zone label y fbar
+         removidos para que el hero quede puro personaje + chips + mini holo. -->
 
     <button class="zchip cTL" data-zone="head"   onclick="selectZoneByName(this,'head')"><span class="dot">⌖</span>Cabeza<span class="ar">›</span></button>
     <button class="zchip cTR" data-zone="drag"   onclick="selectZoneByName(this,'drag')"><span class="dot">⌖</span>Drag · Cabeza<span class="ar">›</span></button>
@@ -413,14 +411,15 @@
       <div class="holo-mini-stage"></div>
     </div>
 
-    <div class="mnav">
+    <!-- mnav / zone / fbar: elementos ocultos pero preservados en el DOM
+         (algunos handlers del código los referencian). -->
+    <div class="mnav" hidden style="display:none">
       <button class="marr" id="prevM">‹</button>
       <div id="mdots" class="mdots"></div>
       <button class="marr" id="nextM">›</button>
     </div>
-
-    <div class="zone" id="zone">ZONA DE MIRA · <b>—</b></div>
-    <div class="fbar"><b>View Character Options</b></div>
+    <div class="zone" id="zone" hidden style="display:none">ZONA DE MIRA · <b>—</b></div>
+    <div class="fbar" hidden style="display:none"><b>View Character Options</b></div>
   </div>
 
 
