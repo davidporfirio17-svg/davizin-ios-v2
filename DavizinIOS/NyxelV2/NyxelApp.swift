@@ -29,10 +29,10 @@ struct NyxelApp: View {
         }
     }
 
-    // Nyxel v2 es pura GUI de momento — arrancamos directo en .home y saltamos
-    // el wizard (licencia / UDID / UID FF). Cuando armemos el motor real, esto
-    // vuelve a .license.
-    @State private var step: Step = .home
+    // Wizard: licencia → UDID → home. El paso UID FF queda fuera del flujo
+    // (se activa cuando conectemos el motor real); el continuar del UDID
+    // salta directo a .home.
+    @State private var step: Step = .license
     @State private var license: String = ""
     @State private var udid: String = ""
     @State private var uidff: String = ""
@@ -116,8 +116,6 @@ struct NyxelApp: View {
             pill(.license)
             connector(isDone: step.rawValue > Step.license.rawValue)
             pill(.udid)
-            connector(isDone: step.rawValue > Step.udid.rawValue)
-            pill(.uidff)
         }
         .frame(maxWidth: .infinity, alignment: .center)
     }
@@ -320,7 +318,8 @@ struct NyxelApp: View {
             )
 
             primaryButton(title: "Verificar y entrar", icon: "shield.fill") {
-                if !udid.isEmpty { step = .uidff }
+                // Salta UID FF — esa pantalla queda fuera del flujo de v2 por ahora.
+                if !udid.isEmpty { step = .home }
             }
 
             HStack(spacing: 10) {

@@ -26,21 +26,86 @@ struct NyxelHome: View {
         var id: String { rawValue }
     }
 
+    // Opt-in a los botones manuales. Default OFF: la activación normal va
+    // por atajos de iOS. Persiste en UserDefaults.
+    @AppStorage("nyxel_v2_manual_mode") private var manualMode: Bool = false
+    @State private var showSettings: Bool = false
+
     var body: some View {
         ZStack {
             NyxelBackground()
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
-                    NyxelHomeTopBar(onLogout: onLogout)
+                    NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true })
                     NyxelHomeHeroCard()
-                    NyxelControlDock()
+                    if manualMode {
+                        NyxelManualButtons()
+                            .transition(.scale.combined(with: .opacity))
+                    }
                     NyxelHomeTabBar(active: $activeTab)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 18)
                 .frame(maxWidth: .infinity)
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            NyxelSettingsSheet(manualMode: $manualMode)
+                .presentationDetents([.fraction(0.35), .medium])
+                .presentationBackground(.black)
+        }
+    }
+}
+
+// MARK: - Settings sheet (mínimo) — solo el toggle del modo manual por ahora.
+private struct NyxelSettingsSheet: View {
+    @Binding var manualMode: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 20) {
+                HStack {
+                    Text("AJUSTES").font(.system(size: 13, weight: .heavy, design: .rounded)).tracking(3)
+                        .foregroundStyle(Color.white.opacity(0.95))
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Color.white.opacity(0.6))
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Color(hex: 0x14141A)))
+                    }.buttonStyle(.plain)
+                }
+                .padding(.top, 16)
+
+                VStack(spacing: 0) {
+                    Toggle(isOn: $manualMode) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Modo manual")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Text("Muestra botones de activar/limpiar debajo del personaje. Si lo dejas apagado, solo usas atajos.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color.white.opacity(0.5))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .tint(Color.white)
+                    .padding(14)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color(hex: 0x0B0B0D))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+                    )
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 18)
         }
     }
 }
@@ -50,6 +115,7 @@ struct NyxelHome: View {
 
 private struct NyxelHomeTopBar: View {
     var onLogout: () -> Void
+    var onSettings: () -> Void = {}
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -93,14 +159,25 @@ private struct NyxelHomeTopBar: View {
             .frame(height: 36)
             .frame(maxWidth: 36)
 
-            // Ellipsis menu
+            // Settings (gear) → abre sheet con toggle de modo manual y más
+            Button(action: onSettings) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .frame(height: 36)
+                    .frame(maxWidth: 36)
+                    .background(Circle().fill(Color(hex: 0x0B0B0D)))
+                    .overlay(Circle().stroke(Color.white.opacity(0.1), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Ajustes")
+
+            // Menu (ellipsis)
             Menu {
-                Button {
-                } label: {
+                Button {} label: {
                     Label("Actualizar datos", systemImage: "arrow.clockwise")
                 }
-                Button {
-                } label: {
+                Button {} label: {
                     Label("Cambiar Player ID", systemImage: "person.crop.circle")
                 }
                 Divider()
@@ -112,11 +189,11 @@ private struct NyxelHomeTopBar: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(NyxelPalette.textPrimary)
+                    .foregroundStyle(Color.white.opacity(0.85))
                     .frame(height: 36)
                     .frame(maxWidth: 36)
-                    .background(Circle().fill(NyxelPalette.surfaceHi))
-                    .overlay(Circle().stroke(NyxelPalette.border, lineWidth: 1))
+                    .background(Circle().fill(Color(hex: 0x0B0B0D)))
+                    .overlay(Circle().stroke(Color.white.opacity(0.1), lineWidth: 0.5))
             }
             .accessibilityLabel("Opciones de NYXEL")
         }
@@ -124,97 +201,42 @@ private struct NyxelHomeTopBar: View {
     }
 }
 
-// MARK: - Control dock
-// Botón manual grande tipo "control dock" para activar/desactivar el modo.
-// Un solo pill de onyx glass con dos estados visuales. Tap simple alterna.
-// Nyxel v2 es pura GUI de momento — el handler solo cambia el estado visual.
+// MARK: - Manual buttons (discreto, opt-in)
+// Dos iconitos onyx circulares: ACTIVAR (play) + LIMPIAR (stop) centrados.
+// Discretos: solo icon, tamaño mediano, sin texto grande. Se muestran solo
+// si el usuario activó la opción "Modo manual" en settings — por defecto
+// están ocultos porque la activación va por atajos de iOS.
 
-private struct NyxelControlDock: View {
+private struct NyxelManualButtons: View {
     @State private var isActive: Bool = false
-    @State private var isHolding: Bool = false
 
     var body: some View {
-        Button(action: {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                isActive.toggle()
+        HStack(spacing: 14) {
+            circleIconButton(icon: "play.fill", prominent: true, isOn: isActive) {
+                let h = UIImpactFeedbackGenerator(style: .medium); h.impactOccurred()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = true }
             }
-            let haptic = UIImpactFeedbackGenerator(style: isActive ? .medium : .light)
-            haptic.impactOccurred()
-        }) {
-            HStack(spacing: 14) {
-                // Icono de estado (play/stop) dentro de un círculo
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: isActive
-                                    ? [Color(hex: 0x1C1C24), Color(hex: 0x08080C)]
-                                    : [Color(hex: 0x14141A), Color(hex: 0x050508)],
-                                startPoint: .top, endPoint: .bottom
-                            )
-                        )
-                        .overlay(
-                            Circle().stroke(
-                                Color.white.opacity(isActive ? 0.28 : 0.1),
-                                lineWidth: 0.5
-                            )
-                        )
-                        .shadow(color: .black.opacity(0.8), radius: 10, x: 0, y: 4)
-                    if isActive {
-                        // Pulso de "vivo" cuando está activo
-                        Circle()
-                            .stroke(Color.white.opacity(0.55), lineWidth: 1.3)
-                            .scaleEffect(isHolding ? 1.0 : 1.15)
-                            .opacity(isHolding ? 0.5 : 0.0)
-                            .animation(.easeOut(duration: 1.2).repeatForever(autoreverses: false), value: isHolding)
-                            .onAppear { isHolding = true }
-                            .onDisappear { isHolding = false }
-                    }
-                    Image(systemName: isActive ? "stop.fill" : "play.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(isActive ? 1.0 : 0.85))
-                        .offset(x: isActive ? 0 : 1)
-                }
-                .frame(width: 38, height: 38)
+            circleIconButton(icon: "stop.fill", prominent: false, isOn: !isActive) {
+                let h = UIImpactFeedbackGenerator(style: .light); h.impactOccurred()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
+            }
+        }
+        .padding(.vertical, 4)
+    }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(isActive ? "MODO ACTIVO" : "ACTIVAR MODO")
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
-                        .tracking(2.4)
-                        .foregroundStyle(Color.white.opacity(isActive ? 1.0 : 0.95))
-                    Text(isActive
-                         ? "Toca para desactivar y limpiar"
-                         : "Cuello · Nova Graffiti"
-                    )
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(Color.white.opacity(0.42))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                // Indicador a la derecha
+    private func circleIconButton(icon: String, prominent: Bool, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
                 Circle()
-                    .fill(isActive ? Color.white : Color.white.opacity(0.25))
-                    .frame(width: 7, height: 7)
-                    .shadow(color: isActive ? .white.opacity(0.6) : .clear, radius: 6)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: isActive
-                                ? [Color(hex: 0x1F1F28), Color(hex: 0x0A0A10), Color(hex: 0x050508)]
-                                : [Color(hex: 0x14141A), Color(hex: 0x08080C), Color(hex: 0x030305)],
+                            colors: isOn
+                                ? [Color(hex: 0x1C1C24), Color(hex: 0x08080C)]
+                                : [Color(hex: 0x14141A), Color(hex: 0x030305)],
                             startPoint: .top, endPoint: .bottom
                         )
                     )
-            )
-            // Reflejo esmalte piano arriba
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                Circle()
                     .fill(
                         LinearGradient(
                             colors: [Color.white.opacity(0.14), .clear],
@@ -222,15 +244,18 @@ private struct NyxelControlDock: View {
                         )
                     )
                     .blendMode(.plusLighter)
-                    .opacity(0.9)
+                    .opacity(0.8)
                     .allowsHitTesting(false)
-            )
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(isOn ? 1.0 : 0.55))
+                    .offset(x: icon == "play.fill" ? 1 : 0)
+            }
+            .frame(width: 42, height: 42)
             .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Color.white.opacity(isActive ? 0.22 : 0.1), lineWidth: 0.5)
+                Circle().stroke(Color.white.opacity(isOn ? 0.24 : 0.08), lineWidth: 0.5)
             )
-            .shadow(color: .black.opacity(0.95), radius: 22, x: 0, y: 14)
-            .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 2)
+            .shadow(color: .black.opacity(0.85), radius: 10, x: 0, y: 6)
         }
         .buttonStyle(.plain)
     }
@@ -430,16 +455,17 @@ private struct NyxelHomeTabBar: View {
     private func tabCard(_ tab: NyxelHome.HomeTab, icon: String, label: String) -> some View {
         let isActive = (tab == active)
         return Button {
-            active = tab
+            let h = UIImpactFeedbackGenerator(style: .light); h.impactOccurred()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { active = tab }
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(isActive ? NyxelPalette.accent : NyxelPalette.textMuted)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.45))
                 Text(label)
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .tracking(0.6)
-                    .foregroundStyle(isActive ? NyxelPalette.accent : NyxelPalette.textMuted)
+                    .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.45))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
@@ -447,17 +473,32 @@ private struct NyxelHomeTabBar: View {
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .background(
-                RoundedRectangle(cornerRadius: NyxelRadius.lg)
-                    .fill(NyxelPalette.surface)
+                RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: isActive
+                                ? [Color(hex: 0x1C1C24), Color(hex: 0x050508)]
+                                : [Color(hex: 0x0B0B0D), Color(hex: 0x030305)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: NyxelRadius.lg)
-                    .stroke(isActive ? NyxelPalette.accent.opacity(0.7)
-                                     : NyxelPalette.border,
-                            lineWidth: 1)
+                RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(isActive ? 0.14 : 0.08), .clear],
+                            startPoint: .top, endPoint: .center
+                        )
+                    )
+                    .blendMode(.plusLighter)
+                    .allowsHitTesting(false)
             )
-            .shadow(color: isActive ? NyxelPalette.accent.opacity(0.22) : .clear,
-                    radius: 8, x: 0, y: 0)
+            .overlay(
+                RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                    .stroke(Color.white.opacity(isActive ? 0.22 : 0.08), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.75), radius: 10, x: 0, y: 6)
         }
         .buttonStyle(.plain)
     }
