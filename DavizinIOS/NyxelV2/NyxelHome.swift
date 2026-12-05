@@ -51,9 +51,18 @@ struct NyxelHome: View {
             }
         }
         .sheet(isPresented: $showSettings) {
+            settingsSheet
+        }
+    }
+
+    @ViewBuilder
+    private var settingsSheet: some View {
+        if #available(iOS 16.4, *) {
             NyxelSettingsSheet(manualMode: $manualMode)
                 .presentationDetents([.fraction(0.35), .medium])
                 .presentationBackground(.black)
+        } else {
+            NyxelSettingsSheet(manualMode: $manualMode)
         }
     }
 }
