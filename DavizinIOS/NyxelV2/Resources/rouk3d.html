@@ -25,7 +25,7 @@
   .fmt{font-size:.66rem;font-weight:700;letter-spacing:.2em;color:var(--ink-3);white-space:nowrap;margin-top:6px}
 
 
-  .viewer{position:relative;border-radius:30px;overflow:hidden;height:min(70vh,510px);
+  .viewer{position:relative;border-radius:30px;overflow:hidden;height:min(82vh,640px);
     background:linear-gradient(160deg, rgba(60,90,160,.16), rgba(12,20,40,.10));
     -webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);
     border:1px solid rgba(255,255,255,.14);border-top-color:rgba(255,255,255,.34);
@@ -54,26 +54,46 @@
   .spin{width:30px;height:30px;border:3px solid rgba(80,150,255,.25);border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite;margin:0 auto 10px}
   @keyframes r{to{transform:rotate(360deg)}}
 
-  .zchip{position:absolute;z-index:5;display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:999px;cursor:pointer;
-    font:inherit;font-weight:800;font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:#eaf0ff;
-    background:rgba(10,14,22,.78);border:0.5px solid rgba(160,190,255,.28);
-    -webkit-backdrop-filter:blur(8px) saturate(1.3);backdrop-filter:blur(8px) saturate(1.3);
-    box-shadow:0 10px 24px -14px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.14);
-    transition:transform .18s cubic-bezier(.34,1.56,.64,1), border-color .22s, box-shadow .22s;
-    will-change:transform}
-  .zchip:active{transform:scale(.92)}
-  .zchip .dot{color:#5ac8fa;font-size:.6rem}
-  .zchip .ar{color:rgba(255,255,255,.4);margin-left:2px;font-size:.9rem}
+  /* Chips estilo liquid glass iOS 26 — vidrio claro semitransparente,
+     reflejo interior, borde apenas visible. Nada de azul genérico. */
+  .zchip{position:absolute;z-index:5;display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border-radius:999px;cursor:pointer;
+    font:inherit;font-weight:700;font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.96);
+    background:
+      linear-gradient(135deg, rgba(255,255,255,.18) 0%, rgba(255,255,255,.06) 48%, rgba(255,255,255,.12) 100%),
+      rgba(255,255,255,.04);
+    border:0.5px solid rgba(255,255,255,.28);
+    -webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
+    box-shadow:
+      0 14px 34px -18px rgba(0,0,0,.65),
+      inset 0 1px 0 rgba(255,255,255,.4),
+      inset 0 -1px 0 rgba(255,255,255,.06);
+    transition:transform .18s cubic-bezier(.34,1.56,.64,1), background .22s, border-color .22s, box-shadow .22s;
+    will-change:transform;
+    text-shadow:0 1px 1px rgba(0,0,0,.35)}
+  .zchip::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    background:linear-gradient(180deg, rgba(255,255,255,.18) 0%, transparent 42%);
+    opacity:.7}
+  .zchip:active{transform:scale(.94)}
+  .zchip .dot{color:rgba(255,255,255,.85);font-size:.58rem;filter:drop-shadow(0 0 4px rgba(255,255,255,.4))}
+  .zchip .ar{color:rgba(255,255,255,.55);margin-left:2px;font-size:.88rem;font-weight:600}
   .zchip.cTL{top:28%;left:3%}
   .zchip.cTR{top:18%;right:3%}
   .zchip.cMR{top:42%;right:3%}
   .zchip.cBL{top:58%;left:3%}
-  .zchip.sel{border-color:rgba(90,200,250,.7);box-shadow:0 0 0 1px rgba(90,200,250,.4),0 0 18px -6px rgba(90,200,250,.6)}
-  .zchip.sel .dot{color:#5ac8fa}
-  .zchip.sel .ar{content:'✓';color:#5ac8fa}
-  .zchip::after{content:'';position:absolute;top:50%;height:1px;width:22px}
-  .zchip.cTL::after,.zchip.cBL::after{left:100%;margin-left:4px;background:linear-gradient(90deg,rgba(180,210,255,.35),transparent)}
-  .zchip.cTR::after,.zchip.cMR::after{right:100%;margin-right:4px;background:linear-gradient(270deg,rgba(180,210,255,.35),transparent)}
+  .zchip.sel{
+    background:
+      linear-gradient(135deg, rgba(255,255,255,.28) 0%, rgba(255,255,255,.10) 48%, rgba(255,255,255,.18) 100%),
+      rgba(255,255,255,.07);
+    border-color:rgba(255,255,255,.55);
+    box-shadow:
+      0 18px 44px -18px rgba(0,0,0,.7),
+      inset 0 1px 0 rgba(255,255,255,.55),
+      inset 0 -1px 0 rgba(255,255,255,.08)}
+  .zchip.sel .dot{color:#fff}
+  .zchip.sel .ar{color:#fff}
+  .zchip::after{content:'';position:absolute;top:50%;height:1px;width:22px;z-index:-1}
+  .zchip.cTL::after,.zchip.cBL::after{left:100%;margin-left:4px;background:linear-gradient(90deg,rgba(255,255,255,.4),transparent)}
+  .zchip.cTR::after,.zchip.cMR::after{right:100%;margin-right:4px;background:linear-gradient(270deg,rgba(255,255,255,.4),transparent)}
 
   .fbar{position:absolute;bottom:12px;left:0;right:0;z-index:5;text-align:center;font-size:.58rem;font-weight:800;letter-spacing:.3em;color:rgba(200,215,245,.5);text-transform:uppercase}
   .fbar b{color:#fff}
@@ -246,6 +266,20 @@
       transparent 72%)}
   .holo-mini.none .holo-mini-ph{color:#ff8ea0}
   .holo-mini:active{transform:scale(.96)}
+  /* Meta bar (nombre + dots) dentro de la mini — muestra qué holo hay y en qué
+     posición del ciclo. */
+  .holo-mini-meta{position:absolute;left:0;right:0;bottom:0;z-index:3;
+    padding:5px 8px 6px;
+    background:linear-gradient(180deg,transparent,rgba(5,5,12,.82) 55%);
+    display:flex;align-items:center;justify-content:space-between;gap:6px;
+    pointer-events:none}
+  .holo-mini-name{font-size:.52rem;font-weight:800;letter-spacing:.14em;
+    color:#fff;text-transform:uppercase;line-height:1;
+    text-shadow:0 1px 4px rgba(0,0,0,.7);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  .holo-mini-dots{display:inline-flex;gap:3px;flex-shrink:0}
+  .holo-mini-dots i{width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.3);display:inline-block}
+  .holo-mini-dots i.on{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.6)}
 
   .holo-head .lbl{display:flex;align-items:center;gap:10px;font-size:.82rem;font-weight:800;letter-spacing:.22em;color:var(--ink);text-transform:uppercase}
   .holo-head .bar{width:4px;height:17px;border-radius:2px;background:var(--accent-2);box-shadow:0 0 10px rgba(122,92,255,.5)}
@@ -372,13 +406,17 @@
     <button class="zchip cBL" data-zone="pecho"  onclick="selectZoneByName(this,'pecho')"><span class="dot">⌖</span>Pecho<span class="ar">›</span></button>
 
     <!-- Mini preview del holograma — pegada DEBAJO del chip CUELLO (cMR),
-         estilo Kernal / Apple TV. Se muestra solo cuando hay un holo
-         seleccionado; se oculta si no hay holo o si la cuenta no tiene
-         acceso. La actualiza updateHoloMini() cuando cambia el carrusel. -->
+         estilo Kernal / Apple TV. Es el selector interactivo: tap para
+         avanzar al siguiente holo, swipe horizontal para cambiar. Se oculta
+         si no hay holo o si la cuenta no tiene acceso. -->
     <div class="holo-mini" id="holoMini">
       <img class="holo-mini-img" id="holoMiniImg" alt="">
       <div class="holo-mini-ph" id="holoMiniPh">◇</div>
       <div class="holo-mini-stage"></div>
+      <div class="holo-mini-meta">
+        <span class="holo-mini-name" id="holoMiniName">—</span>
+        <span class="holo-mini-dots" id="holoMiniDots"></span>
+      </div>
     </div>
 
     <div class="mnav">
@@ -397,9 +435,13 @@
     <div id="uidEquipment"></div>
   </details>
 
-  <div class="holo-section">
-    <div class="holo-head"><span class="lbl"><span class="bar"></span>Hologramas</span><span class="count" id="holoCount">8 disponibles</span></div>
-    <div class="holo-scroll" id="holoScroll"></div>
+  <!-- Carrusel grande de hologramas removido: la mini pegada al chip CUELLO
+       (dentro del hero) ES ahora el selector interactivo. Tap en la mini
+       avanza al siguiente holo; swipe horizontal cambia; tap largo abre
+       etiqueta con el nombre. -->
+  <div class="holo-section" style="display:none">
+    <span class="count" id="holoCount" hidden></span>
+    <div id="holoScroll" hidden></div>
   </div>
 
   <div class="functions">
@@ -731,25 +773,55 @@
       scroll.appendChild(card);
     });
     var avail=HOLOS.filter(function(h){return !h.none;}).length;
-    document.getElementById('holoCount').textContent=avail+' disponible'+(avail!==1?'s':'');
+    var countEl=document.getElementById('holoCount');
+    if(countEl)countEl.textContent=avail+' disponible'+(avail!==1?'s':'');
     selectedHolo='';
     // Después de reconstruir, engancha el auto-select por scroll si aún no está.
     attachHoloScrollWatcher();
-    // Al cargar, posicionar el carrusel sobre el PRIMER holograma real
-    // (saltándose la tarjeta "SIN HOLO" si existe en el índice 0), para que
-    // la mini preview salga visible desde el arranque como en Kernal.
-    var firstReal=0;
+    // Auto-seleccionar el PRIMER holograma real al cargar — la mini pegada
+    // al CUELLO sale ya visible con un holo activo.
+    var firstReal=-1;
     for(var k=0;k<HOLOS.length;k++){if(!HOLOS[k].none){firstReal=k;break;}}
-    if(firstReal>0){
-      setTimeout(function(){
-        var cards=scroll.querySelectorAll('.holo-card');
-        if(cards[firstReal]){
-          cards[firstReal].scrollIntoView({behavior:'auto',inline:'center',block:'nearest'});
-        }
-      },30);
+    if(firstReal>=0){
+      selectedHolo=HOLOS[firstReal].id;
+      updateHoloMini(HOLOS[firstReal].id);
     }
   }
   buildHolos();
+
+  // Mini interactiva: tap → siguiente holograma real; swipe horizontal
+  // también cicla (izq = anterior, der = siguiente).
+  function cycleHolo(dir){
+    if(!HOLOS.length)return;
+    var reales=[];
+    for(var i=0;i<HOLOS.length;i++){if(!HOLOS[i].none)reales.push(HOLOS[i]);}
+    if(!reales.length)return;
+    var cur=-1;
+    for(var j=0;j<reales.length;j++){if(reales[j].id===selectedHolo){cur=j;break;}}
+    var next=((cur+dir)%reales.length+reales.length)%reales.length;
+    selectedHolo=reales[next].id;
+    updateHoloMini(selectedHolo);
+    nhaptic('light');
+  }
+  (function(){
+    var mini=document.getElementById('holoMini');
+    if(!mini)return;
+    mini.addEventListener('click',function(){cycleHolo(1);});
+    var sx=0,sy=0,tracking=false;
+    mini.addEventListener('touchstart',function(e){
+      var t=e.touches[0];sx=t.clientX;sy=t.clientY;tracking=true;
+    },{passive:true});
+    mini.addEventListener('touchmove',function(e){
+      if(!tracking)return;
+      var t=e.touches[0];
+      var dx=t.clientX-sx, dy=t.clientY-sy;
+      if(Math.abs(dx)>24 && Math.abs(dx)>Math.abs(dy)){
+        tracking=false;
+        cycleHolo(dx<0?1:-1);
+      }
+    },{passive:true});
+    mini.addEventListener('touchend',function(){tracking=false;});
+  })();
 
   // Observa el scroll del carrusel de hologramas y selecciona automáticamente
   // la tarjeta que esté centrada en el viewport. Así el usuario solo desliza,
@@ -820,9 +892,15 @@
     var mini=document.getElementById('holoMini');
     var img=document.getElementById('holoMiniImg');
     var ph=document.getElementById('holoMiniPh');
+    var nameEl=document.getElementById('holoMiniName');
+    var dotsEl=document.getElementById('holoMiniDots');
     if(!mini||!img||!ph) return;
-    var holo=null;
-    for(var i=0;i<HOLOS.length;i++){if(HOLOS[i].id===id){holo=HOLOS[i];break;}}
+    var holo=null,idxReal=-1;
+    var reales=[];
+    for(var i=0;i<HOLOS.length;i++){
+      if(HOLOS[i].id===id){holo=HOLOS[i];}
+      if(!HOLOS[i].none){reales.push(HOLOS[i]);if(HOLOS[i].id===id)idxReal=reales.length-1;}
+    }
     if(!holo||holo.none){
       // Sin holo o SIN HOLO → ocultamos la mini preview para no distraer.
       mini.classList.remove('show');
@@ -834,6 +912,15 @@
     }
     mini.classList.remove('none');
     mini.classList.add('show');
+    if(nameEl)nameEl.textContent=holo.name||holo.id;
+    if(dotsEl){
+      dotsEl.innerHTML='';
+      for(var d=0;d<reales.length && d<8;d++){
+        var dot=document.createElement('i');
+        if(d===idxReal)dot.className='on';
+        dotsEl.appendChild(dot);
+      }
+    }
     // La URL puede venir directa de arr[i].image O vía NYXEL_setHoloImage
     // como dataURL. Cache primero, luego la URL remota.
     var src=(window._nyxelHoloImgs&&window._nyxelHoloImgs[id])||holo.image||'';
