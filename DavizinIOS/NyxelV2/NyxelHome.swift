@@ -36,9 +36,11 @@ struct NyxelHome: View {
     @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
     @State private var showSettings: Bool = false
     @State private var showEnvPrompt: Bool = false
+    @State private var showExpiryToast: Bool = false
+    @State private var showPreflight: Bool = false
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             NyxelHomeBlackGlassBackground()
 
             ScrollView(showsIndicators: false) {
@@ -48,7 +50,7 @@ struct NyxelHome: View {
                     case .inicio:
                         NyxelHomeHeroCard()
                         if manualMode {
-                            NyxelManualButtons()
+                            NyxelManualButtons(onInyectarRequest: { showPreflight = true })
                                 .transition(.scale.combined(with: .opacity))
                         }
                     case .estado:
@@ -62,6 +64,19 @@ struct NyxelHome: View {
                 .padding(.vertical, 18)
                 .frame(maxWidth: .infinity)
             }
+
+            if showExpiryToast {
+                NyxelGlassToast(
+                    icon: "clock.badge.exclamationmark.fill",
+                    title: "Tu licencia vence pronto",
+                    text: "Menos de 24 h para renovar. No te quedes sin acceso.",
+                    onClose: { withAnimation { showExpiryToast = false } }
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(10)
+            }
         }
         .sheet(isPresented: $showSettings) {
             settingsSheet
@@ -69,8 +84,29 @@ struct NyxelHome: View {
         .sheet(isPresented: $showEnvPrompt) {
             envPromptSheet
         }
+        .sheet(isPresented: $showPreflight) {
+            preflightSheet
+        }
         .onAppear {
             if !envConfirmed { showEnvPrompt = true }
+            if NyxelLicense.shared.shouldShowExpiryWarning() {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
+                    showExpiryToast = true
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var preflightSheet: some View {
+        if #available(iOS 16.4, *) {
+            NyxelPreflightSheet(envLabel: (NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax).label,
+                                 isPresented: $showPreflight)
+                .presentationDetents([.fraction(0.55)])
+                .presentationBackground(.black)
+        } else {
+            NyxelPreflightSheet(envLabel: (NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax).label,
+                                 isPresented: $showPreflight)
         }
     }
 
@@ -315,11 +351,7 @@ private struct NyxelHomeTopBar: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 6) {
-                    Text("iOS 26.5.2")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(NyxelPalette.textMuted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                    statusPill
                     envPill
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -375,6 +407,22 @@ private struct NyxelHomeTopBar: View {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
+    private var statusPill: some View {
+        let s = NyxelLicense.shared.status
+        return HStack(spacing: 4) {
+            Circle().fill(s.color).frame(width: 6, height: 6)
+                .shadow(color: s.color.opacity(0.6), radius: 4)
+            Text(s.label)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .tracking(0.6)
+                .foregroundStyle(Color.white.opacity(0.85))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.white.opacity(0.06)))
+        .overlay(Capsule().stroke(Color.white.opacity(0.15), lineWidth: 0.5))
+    }
+
     private var envPill: some View {
         Menu {
             Button {
@@ -418,6 +466,7 @@ private struct NyxelHomeTopBar: View {
 // en los ajustes. Normalmente la activación va por atajos de iOS.
 
 private struct NyxelManualButtons: View {
+    var onInyectarRequest: () -> Void = {}
     @State private var isActive: Bool = false
     @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
 
@@ -441,10 +490,8 @@ private struct NyxelManualButtons: View {
                     }
                 }
                 actionPill(label: "INYECTAR", icon: "bolt.fill", primary: true, enabled: !isActive) {
-                    HapticsService.medium()
-                    SoundService.shared.playActivationVoice()
-                    NyxelLogStore.shared.append(.info, "INYECTAR · motor NX-v2 (simulado)")
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = true }
+                    HapticsService.light()
+                    onInyectarRequest()
                 }
             }
             actionPill(label: "LIMPIAR", icon: "trash.fill", primary: false, enabled: true) {
@@ -1087,37 +1134,249 @@ private struct NyxelCuentaView: View {
 // MARK: - Estado view (placeholder)
 
 private struct NyxelEstadoView: View {
+    @ObservedObject private var counter = NyxelInjectCounter.shared
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(NyxelPalette.success)
-                Text("ESTADO DEL MOTOR")
-                    .font(.system(size: 13, weight: .heavy, design: .rounded))
-                    .tracking(1.6)
-                    .foregroundStyle(.white)
+        VStack(spacing: 14) {
+            counterCard
+            motorCard
+        }
+    }
+
+    private var counterCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("HOY")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(Color.white.opacity(0.85))
+                Spacer()
+                HStack(spacing: 4) {
+                    Image(systemName: "bolt.fill").font(.system(size: 10, weight: .bold))
+                    Text("inyecciones").font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(Color.white.opacity(0.55))
             }
-            Text("Monitorea el motor NX-v2 y la sesión activa.")
-                .font(.system(size: 13))
-                .foregroundStyle(Color.white.opacity(0.6))
-            Text("Próximamente.")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.4))
-                .padding(.top, 4)
+            Text("\(counter.today)")
+                .font(.system(size: 64, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(counter.today == 0 ? "Aún no has inyectado hoy." : "Se reinicia cada día a medianoche.")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(0.5))
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
+        .background(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(NyxelHomeGlass.fill()))
+        .overlay(
             RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
-                .fill(NyxelHomeGlass.fill())
+                .fill(LinearGradient(colors: [Color.white.opacity(0.08), .clear], startPoint: .top, endPoint: .center))
+                .blendMode(.plusLighter).allowsHitTesting(false)
         )
         .overlay(
             RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
-                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1)
-                .allowsHitTesting(false)
+                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
         )
         .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
+    }
+
+    private var motorCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform.path.ecg")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(NyxelPalette.success)
+                Text("MOTOR NX-v2")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(.white)
+                Spacer()
+                HStack(spacing: 5) {
+                    Circle().fill(NyxelPalette.warning).frame(width: 7, height: 7)
+                    Text("SIMULADOR")
+                        .font(.system(size: 9, weight: .heavy, design: .rounded))
+                        .tracking(1.2)
+                        .foregroundStyle(NyxelPalette.warning)
+                }
+            }
+            Text("Monitorea el motor y la sesión activa. Cuando conectemos el inyector real, aquí verás uptime, última inyección y versión de assets cargados.")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.white.opacity(0.6))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(NyxelHomeGlass.fill()))
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
+    }
+}
+
+// MARK: - Glass toast (aviso superior)
+
+private struct NyxelGlassToast: View {
+    let icon: String
+    let title: String
+    let text: String
+    var onClose: () -> Void = {}
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(NyxelPalette.warning)
+                .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                Text(text).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.65))
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+            }.buttonStyle(.plain)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(NyxelHomeGlass.fill())
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: .center))
+                .blendMode(.plusLighter).allowsHitTesting(false)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(NyxelPalette.warning.opacity(0.5), lineWidth: 0.8).allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.85), radius: 18, x: 0, y: 10)
+    }
+}
+
+// MARK: - Pre-flight sheet (check antes de inyectar)
+
+private struct NyxelPreflightSheet: View {
+    let envLabel: String
+    @Binding var isPresented: Bool
+    @State private var licenseOk = false
+    @State private var envOk = false
+    @State private var gameOk = false
+    @Environment(\.dismiss) private var dismiss
+
+    var allPassed: Bool { licenseOk && envOk && gameOk }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 16) {
+                VStack(spacing: 4) {
+                    Text("CHECK PRE-VUELO")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(2.2)
+                        .foregroundStyle(Color.white.opacity(0.7))
+                    Text("Antes de inyectar")
+                        .font(.system(size: 22, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+                .padding(.top, 18)
+                .frame(maxWidth: .infinity, alignment: .center)
+
+                VStack(spacing: 10) {
+                    checkRow(title: "Licencia activa", subtitle: "La clave sigue vigente", isOk: licenseOk)
+                    checkRow(title: "Entorno confirmado", subtitle: envLabel, isOk: envOk)
+                    checkRow(title: "Juego cerrado", subtitle: "Cierra \(envLabel) antes de inyectar", isOk: gameOk)
+                }
+
+                Spacer(minLength: 0)
+
+                Button {
+                    HapticsService.medium()
+                    SoundService.shared.playActivationVoice()
+                    NyxelInjectCounter.shared.bump()
+                    NyxelLogStore.shared.append(.info, "INYECTAR · motor NX-v2 (simulado) · check OK")
+                    isPresented = false
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bolt.fill")
+                        Text(allPassed ? "Inyectar ahora" : "Esperando checks...")
+                    }
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .foregroundStyle(allPassed ? .white : Color.white.opacity(0.4))
+                    .frame(maxWidth: .infinity).frame(height: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)], startPoint: .top, endPoint: .bottom))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(allPassed ? 0.32 : 0.1), lineWidth: 0.6)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!allPassed)
+
+                Button { isPresented = false } label: {
+                    Text("Cancelar")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+        }
+        .onAppear {
+            // Simulacion: los checks se van encendiendo escalonadamente.
+            runCheck(after: 0.15) { licenseOk = true }
+            runCheck(after: 0.45) { envOk = true }
+            runCheck(after: 0.85) { gameOk = true }
+        }
+    }
+
+    private func runCheck(after delay: Double, _ block: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            withAnimation(.easeOut(duration: 0.25)) {
+                HapticsService.light()
+                block()
+            }
+        }
+    }
+
+    private func checkRow(title: String, subtitle: String, isOk: Bool) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(isOk ? NyxelPalette.success.opacity(0.18) : Color.white.opacity(0.06))
+                    .frame(width: 32, height: 32)
+                if isOk {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(NyxelPalette.success)
+                } else {
+                    ProgressView().scaleEffect(0.7).tint(.white)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                Text(subtitle).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
+            }
+            Spacer()
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(hex: 0x0B0B0D))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+        )
     }
 }
 
