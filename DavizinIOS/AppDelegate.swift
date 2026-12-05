@@ -27,7 +27,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         nx_deny_attach()
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-        clearLegacyInjectionNotifications()
+        // Borra TODAS las notificaciones viejas (pendientes y ya entregadas)
+        // para que no sigan apareciendo los avisos del motor antiguo.
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UIApplication.shared.applicationIconBadgeNumber = 0
         return true
     }
 
