@@ -1376,6 +1376,11 @@ private struct NyxelShortcutsSheet: View {
     @Binding var isPresented: Bool
     @Environment(\.dismiss) private var dismiss
 
+    @AppStorage("nyxel_v2_icloud_open")    private var icloudOpen: String = ""
+    @AppStorage("nyxel_v2_icloud_inject")  private var icloudInject: String = ""
+    @AppStorage("nyxel_v2_icloud_clean")   private var icloudClean: String = ""
+    @State private var editMode: Bool = false
+
     private var env: NyxelGameEnv { NyxelGameEnv(rawValue: envRaw) ?? .ffMax }
 
     private var openEntry: ShortcutEntry {
@@ -1384,18 +1389,21 @@ private struct NyxelShortcutsSheet: View {
             subtitle: "Lanza el juego sin salir de Nyxel",
             icon: "gamecontroller.fill",
             intent: env == .ffMax ? "NyxelOpenFreeFireMaxIntent" : "NyxelOpenFreeFireIntent",
-            siriPhrase: env == .ffMax ? "Abrir Free Fire Max" : "Abrir Free Fire"
+            siriPhrase: env == .ffMax ? "Abrir Free Fire Max" : "Abrir Free Fire",
+            icloudBinding: $icloudOpen
         )
     }
 
     private var injectEntry: ShortcutEntry {
         .init(title: "Inyectar", subtitle: "Aplica el holograma en el juego", icon: "bolt.fill",
-              intent: "NyxelInjectIntent", siriPhrase: "Inyectar Nyxel")
+              intent: "NyxelInjectIntent", siriPhrase: "Inyectar Nyxel",
+              icloudBinding: $icloudInject)
     }
 
     private var cleanEntry: ShortcutEntry {
         .init(title: "Limpiar", subtitle: "Restaura el asset original", icon: "trash.fill",
-              intent: "NyxelCleanIntent", siriPhrase: "Limpiar Nyxel")
+              intent: "NyxelCleanIntent", siriPhrase: "Limpiar Nyxel",
+              icloudBinding: $icloudClean)
     }
 
     var body: some View {
@@ -1417,6 +1425,16 @@ private struct NyxelShortcutsSheet: View {
                                 .foregroundStyle(.white)
                         }
                         Spacer()
+                        Button {
+                            HapticsService.light()
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { editMode.toggle() }
+                        } label: {
+                            Image(systemName: editMode ? "checkmark" : "link.badge.plus")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Color.white.opacity(0.75))
+                                .frame(width: 32, height: 32)
+                                .background(Circle().fill(Color(hex: 0x14141A)))
+                        }.buttonStyle(.plain)
                         Button { dismiss() } label: {
                             Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(Color.white.opacity(0.6))
@@ -1426,7 +1444,9 @@ private struct NyxelShortcutsSheet: View {
                     }
                     .padding(.top, 10)
 
-                    Text("iOS no deja crear el atajo automáticamente. Cada botón abre el editor de Atajos; ahí añades la acción de Nyxel en 2 taps y lo guardas. Después lo asignas a la bolita de AssistiveTouch.")
+                    Text(editMode
+                         ? "Pega en cada card el link iCloud del atajo (desde Atajos → Compartir → Copiar link iCloud). Después el botón será 1 solo tap."
+                         : "Si cada card ya tiene link iCloud, es 1 tap y queda. Si no, se abre Atajos para crearlo a mano.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
@@ -1454,6 +1474,7 @@ private struct NyxelShortcutsSheet: View {
         let icon: String
         let intent: String
         let siriPhrase: String
+        let icloudBinding: Binding<String>
     }
 
     @ViewBuilder
@@ -1475,19 +1496,25 @@ private struct NyxelShortcutsSheet: View {
                 Spacer()
             }
 
+            let hasLink = !e.icloudBinding.wrappedValue.isEmpty
+
             HStack(spacing: 8) {
                 Button {
                     HapticsService.light()
-                    // iOS NO deja crear el atajo desde codigo. Lo que hacemos
-                    // es abrir el editor nuevo: el cliente toca "Añadir
-                    // accion" > Apps > Nyxel External > <la accion>.
-                    if let url = URL(string: "shortcuts://create-shortcut") {
+                    if hasLink,
+                       let encoded = e.icloudBinding.wrappedValue
+                            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                       let url = URL(string: "shortcuts://import-shortcut?url=\(encoded)&name=\(e.title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
+                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                    } else if let url = URL(string: "shortcuts://create-shortcut") {
                         UIApplication.shared.open(url, options: [:], completionHandler: nil)
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.up.right.square.fill").font(.system(size: 12, weight: .bold))
-                        Text("Abrir en Atajos").font(.system(size: 12, weight: .heavy, design: .rounded))
+                        Image(systemName: hasLink ? "square.and.arrow.down.fill" : "arrow.up.right.square.fill")
+                            .font(.system(size: 12, weight: .bold))
+                        Text(hasLink ? "Instalar atajo" : "Abrir en Atajos")
+                            .font(.system(size: 12, weight: .heavy, design: .rounded))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -1497,16 +1524,57 @@ private struct NyxelShortcutsSheet: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
+                            .stroke(Color.white.opacity(hasLink ? 0.32 : 0.22), lineWidth: 0.6)
                     )
                 }
                 .buttonStyle(.plain)
 
-                Text(e.siriPhrase)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(Color.white.opacity(0.4))
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                if hasLink {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("1 tap")
+                            .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    }
+                    .foregroundStyle(NyxelPalette.success)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Capsule().fill(NyxelPalette.success.opacity(0.12)))
+                    .overlay(Capsule().stroke(NyxelPalette.success.opacity(0.4), lineWidth: 0.6))
+                } else {
+                    Text(e.siriPhrase)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
                 Spacer()
+            }
+
+            if editMode {
+                HStack(spacing: 6) {
+                    Image(systemName: "link")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                    TextField("", text: e.icloudBinding,
+                              prompt: Text("Pega link iCloud del atajo")
+                                .foregroundColor(Color.white.opacity(0.35)))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.white)
+                        .autocorrectionDisabled(true)
+                        .textInputAutocapitalization(.never)
+                    if !e.icloudBinding.wrappedValue.isEmpty {
+                        Button {
+                            HapticsService.light()
+                            e.icloudBinding.wrappedValue = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color.white.opacity(0.5))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.4)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.1), lineWidth: 0.6))
             }
         }
         .padding(14)
@@ -1554,11 +1622,10 @@ private struct NyxelShortcutsSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("CÓMO").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(2)
                 .foregroundStyle(Color.white.opacity(0.5))
-            step(1, "Toca 'Abrir en Atajos'. iOS abre el editor de un atajo nuevo (iOS no deja crearlo solo).")
-            step(2, "Toca 'Añadir acción' → pestaña 'Apps' → 'Nyxel External' → elige Inyectar / Limpiar / Abrir Free Fire.")
-            step(3, "Dale un nombre y guarda. Repite con los 3 atajos.")
-            step(4, "En Accesibilidad → AssistiveTouch → Personalizar menú principal, agrega cada atajo a la bolita.")
-            step(5, "Dentro del juego, toca la bolita y elige la acción. Nyxel actúa sin abrirse.")
+            step(1, "Opción A (1 tap): Pega el link iCloud (botón 🔗 arriba) y la próxima vez sale el 'Añadir atajo' listo.")
+            step(2, "Opción B: 'Abrir en Atajos' → Añadir acción → Apps → Nyxel External → elige la acción → guardar.")
+            step(3, "En Accesibilidad → AssistiveTouch → Personalizar menú principal, agrega cada atajo a la bolita.")
+            step(4, "Dentro del juego, toca la bolita y elige la acción. Nyxel actúa sin abrirse.")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
