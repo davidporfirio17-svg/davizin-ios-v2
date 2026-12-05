@@ -1386,23 +1386,22 @@ private struct NyxelShortcutsSheet: View {
     private var openEntry: ShortcutEntry {
         .init(
             title: "Abrir \(env.label)",
-            subtitle: "Lanza el juego sin salir de Nyxel",
+            subtitle: "Lanza el juego directamente",
             icon: "gamecontroller.fill",
-            intent: env == .ffMax ? "NyxelOpenFreeFireMaxIntent" : "NyxelOpenFreeFireIntent",
-            siriPhrase: env == .ffMax ? "Abrir Free Fire Max" : "Abrir Free Fire",
+            deepLink: env == .ffMax ? "freefiremax://" : "freefire://",
             icloudBinding: $icloudOpen
         )
     }
 
     private var injectEntry: ShortcutEntry {
-        .init(title: "Inyectar", subtitle: "Aplica el holograma en el juego", icon: "bolt.fill",
-              intent: "NyxelInjectIntent", siriPhrase: "Inyectar Nyxel",
+        .init(title: "Inyectar", subtitle: "Aplica el holograma", icon: "bolt.fill",
+              deepLink: "nyxelext://inject",
               icloudBinding: $icloudInject)
     }
 
     private var cleanEntry: ShortcutEntry {
         .init(title: "Limpiar", subtitle: "Restaura el asset original", icon: "trash.fill",
-              intent: "NyxelCleanIntent", siriPhrase: "Limpiar Nyxel",
+              deepLink: "nyxelext://clean",
               icloudBinding: $icloudClean)
     }
 
@@ -1444,9 +1443,7 @@ private struct NyxelShortcutsSheet: View {
                     }
                     .padding(.top, 10)
 
-                    Text(editMode
-                         ? "Pega en cada card el link iCloud del atajo (desde Atajos → Compartir → Copiar link iCloud). Después el botón será 1 solo tap."
-                         : "Si cada card ya tiene link iCloud, es 1 tap y queda. Si no, se abre Atajos para crearlo a mano.")
+                    Text("Cada card trae el link directo de la acción. Copia el link, crea un atajo con una sola acción 'Abrir URL' y pégalo. Luego lo asignas a la bolita de AssistiveTouch.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
@@ -1472,10 +1469,11 @@ private struct NyxelShortcutsSheet: View {
         let title: String
         let subtitle: String
         let icon: String
-        let intent: String
-        let siriPhrase: String
+        let deepLink: String
         let icloudBinding: Binding<String>
     }
+
+    @State private var copiedLink: String = ""
 
     @ViewBuilder
     private func shortcutCard(_ e: ShortcutEntry) -> some View {
@@ -1495,6 +1493,46 @@ private struct NyxelShortcutsSheet: View {
                 }
                 Spacer()
             }
+
+            // Link del atajo (deep link de Nyxel o de Free Fire). Un tap lo
+            // copia al clipboard para pegarlo en la acción "Abrir URL" de
+            // Atajos.
+            Button {
+                HapticsService.light()
+                UIPasteboard.general.string = e.deepLink
+                copiedLink = e.deepLink
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    if copiedLink == e.deepLink { copiedLink = "" }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "link")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.65))
+                    Text(e.deepLink)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 4)
+                    if copiedLink == e.deepLink {
+                        HStack(spacing: 3) {
+                            Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy))
+                            Text("COPIADO").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(0.8)
+                        }
+                        .foregroundStyle(NyxelPalette.success)
+                    } else {
+                        HStack(spacing: 3) {
+                            Image(systemName: "doc.on.doc").font(.system(size: 10, weight: .bold))
+                            Text("COPIAR").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(0.8)
+                        }
+                        .foregroundStyle(Color.white.opacity(0.65))
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.45)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.12), lineWidth: 0.6))
+            }
+            .buttonStyle(.plain)
 
             let hasLink = !e.icloudBinding.wrappedValue.isEmpty
 
@@ -1622,10 +1660,11 @@ private struct NyxelShortcutsSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("CÓMO").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(2)
                 .foregroundStyle(Color.white.opacity(0.5))
-            step(1, "Opción A (1 tap): Pega el link iCloud (botón 🔗 arriba) y la próxima vez sale el 'Añadir atajo' listo.")
-            step(2, "Opción B: 'Abrir en Atajos' → Añadir acción → Apps → Nyxel External → elige la acción → guardar.")
-            step(3, "En Accesibilidad → AssistiveTouch → Personalizar menú principal, agrega cada atajo a la bolita.")
-            step(4, "Dentro del juego, toca la bolita y elige la acción. Nyxel actúa sin abrirse.")
+            step(1, "Toca el link de la card → se copia.")
+            step(2, "Abre Atajos → + → Añadir acción → busca 'Abrir URL' → pega el link → ponle nombre → Listo.")
+            step(3, "Repite con las 3 cards (Abrir, Inyectar, Limpiar).")
+            step(4, "Accesibilidad → AssistiveTouch → Personalizar menú principal → agrega cada atajo a la bolita.")
+            step(5, "Dentro del juego, bolita → acción. Nyxel actúa sin abrirse.")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
