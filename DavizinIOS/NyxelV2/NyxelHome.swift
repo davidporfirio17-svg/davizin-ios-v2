@@ -228,10 +228,12 @@ private struct NyxelManualButtons: View {
         HStack(spacing: 10) {
             actionPill(label: "ACTIVAR", icon: "bolt.fill", primary: true, enabled: !isActive) {
                 let h = UIImpactFeedbackGenerator(style: .medium); h.impactOccurred()
+                SoundService.shared.playActivationVoice()
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = true }
             }
             actionPill(label: "DESACTIVAR", icon: "power", primary: false, enabled: isActive) {
                 let h = UIImpactFeedbackGenerator(style: .light); h.impactOccurred()
+                SoundService.shared.playDeactivationVoice()
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
             }
         }
