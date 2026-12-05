@@ -53,6 +53,7 @@ struct NyxelHome: View {
                             NyxelManualButtons(onInyectarRequest: { showPreflight = true })
                                 .transition(.scale.combined(with: .opacity))
                         }
+                        NyxelShortcutsCard(onInyectar: { showPreflight = true })
                     case .estado:
                         NyxelEstadoView()
                     case .cuenta:
@@ -498,6 +499,7 @@ private struct NyxelManualButtons: View {
                 HapticsService.light()
                 SoundService.shared.playDeactivationVoice()
                 NyxelLogStore.shared.append(.info, "LIMPIAR · asset restaurado (simulado)")
+                NyxelNotify.deactivated()
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
             }
         }
@@ -1215,6 +1217,110 @@ private struct NyxelEstadoView: View {
     }
 }
 
+// MARK: - Atajos rápidos (de un toque, con glass banner tras activar)
+
+private struct NyxelShortcutsCard: View {
+    var onInyectar: () -> Void = {}
+    @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
+
+    private var gameEnv: NyxelGameEnv {
+        NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                Text("ATAJOS RÁPIDOS")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(Color.white.opacity(0.85))
+                Spacer()
+                Text("1 toque")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.5))
+            }
+
+            HStack(spacing: 8) {
+                shortcut(icon: "bolt.fill", label: "Inyectar") {
+                    HapticsService.light()
+                    onInyectar()
+                }
+                shortcut(icon: "trash.fill", label: "Limpiar") {
+                    HapticsService.light()
+                    SoundService.shared.playDeactivationVoice()
+                    NyxelLogStore.shared.append(.info, "LIMPIAR (atajo) · asset restaurado (simulado)")
+                    NyxelNotify.deactivated()
+                }
+                shortcut(icon: "gamecontroller.fill", label: "Abrir \(gameEnv == .ffMax ? "Max" : "FF")") {
+                    HapticsService.light()
+                    NyxelLogStore.shared.append(.info, "ATAJO · abriendo \(gameEnv.label)")
+                    NyxelNotify.preFireOpened()
+                    if let url = URL(string: gameEnv.scheme) {
+                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                    }
+                }
+            }
+
+            Text("Añade estos atajos a la app Atajos de iOS para activarlos sin abrir Nyxel, incluso dentro del juego.")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(0.45))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .fill(NyxelHomeGlass.fill())
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .fill(LinearGradient(colors: [Color.white.opacity(0.08), .clear], startPoint: .top, endPoint: .center))
+                .blendMode(.plusLighter).allowsHitTesting(false)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
+    }
+
+    private func shortcut(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+                Text(label)
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(0.6)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 62)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.white.opacity(0.14), .clear], startPoint: .top, endPoint: .center))
+                    .blendMode(.plusLighter).allowsHitTesting(false)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
+            )
+            .shadow(color: .black.opacity(0.7), radius: 8, x: 0, y: 4)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Glass toast (aviso superior)
 
 private struct NyxelGlassToast: View {
@@ -1301,6 +1407,7 @@ private struct NyxelPreflightSheet: View {
                     SoundService.shared.playActivationVoice()
                     NyxelInjectCounter.shared.bump()
                     NyxelLogStore.shared.append(.info, "INYECTAR · motor NX-v2 (simulado) · check OK")
+                    NyxelNotify.activated()
                     isPresented = false
                 } label: {
                     HStack(spacing: 8) {
