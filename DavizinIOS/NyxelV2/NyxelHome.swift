@@ -33,7 +33,7 @@ struct NyxelHome: View {
 
     var body: some View {
         ZStack {
-            NyxelBackground()
+            NyxelHomeBlackGlassBackground()
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
@@ -132,12 +132,12 @@ private struct NyxelHomeTopBar: View {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text("NYX")
                         .font(.system(size: 34, weight: .heavy, design: .rounded))
-                        .foregroundStyle(NyxelPalette.textPrimary)
+                        .foregroundStyle(LinearGradient(colors: [.white, Color(hex: 0xA8ADB7), .white], startPoint: .top, endPoint: .bottom))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     Text("EL")
                         .font(.system(size: 34, weight: .heavy, design: .rounded))
-                        .foregroundStyle(NyxelPalette.accent)
+                        .foregroundStyle(LinearGradient(colors: [NyxelPalette.accentHi, NyxelPalette.accentDeep, NyxelPalette.accent], startPoint: .top, endPoint: .bottom))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                 }
@@ -152,21 +152,12 @@ private struct NyxelHomeTopBar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             // App icon badge
-            ZStack {
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(
-                        LinearGradient(
-                            colors: [NyxelPalette.accent, NyxelPalette.accentDeep],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                Image(systemName: "bolt.horizontal.fill")
-                    .font(.system(size: 14, weight: .heavy))
-                    .foregroundStyle(NyxelPalette.deep)
-            }
-            .frame(height: 36)
-            .frame(maxWidth: 36)
+            Image("NyxelLogo")
+                .renderingMode(.original)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 36, height: 36)
+                .accessibilityLabel("Logo NYXEL")
 
             // Settings (gear) → abre sheet con toggle de modo manual y más
             Button(action: onSettings) {
@@ -175,8 +166,8 @@ private struct NyxelHomeTopBar: View {
                     .foregroundStyle(Color.white.opacity(0.85))
                     .frame(height: 36)
                     .frame(maxWidth: 36)
-                    .background(Circle().fill(Color(hex: 0x0B0B0D)))
-                    .overlay(Circle().stroke(Color.white.opacity(0.1), lineWidth: 0.5))
+                    .background(Circle().fill(NyxelHomeGlass.fill()))
+                    .overlay(Circle().strokeBorder(NyxelHomeGlass.edge(), lineWidth: 0.8).allowsHitTesting(false))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Ajustes")
@@ -201,8 +192,8 @@ private struct NyxelHomeTopBar: View {
                     .foregroundStyle(Color.white.opacity(0.85))
                     .frame(height: 36)
                     .frame(maxWidth: 36)
-                    .background(Circle().fill(Color(hex: 0x0B0B0D)))
-                    .overlay(Circle().stroke(Color.white.opacity(0.1), lineWidth: 0.5))
+                    .background(Circle().fill(NyxelHomeGlass.fill()))
+                    .overlay(Circle().strokeBorder(NyxelHomeGlass.edge(), lineWidth: 0.8).allowsHitTesting(false))
             }
             .accessibilityLabel("Opciones de NYXEL")
         }
@@ -291,8 +282,10 @@ private struct NyxelHomeHeroCard: View {
             .clipShape(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                    .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1)
+                    .allowsHitTesting(false)
             )
+            .shadow(color: .black.opacity(0.8), radius: 12, x: 0, y: 6)
     }
 }
 
@@ -493,12 +486,7 @@ private struct NyxelHomeTabBar: View {
             .background(
                 RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
                     .fill(
-                        LinearGradient(
-                            colors: isActive
-                                ? [Color(hex: 0x1C1C24), Color(hex: 0x050508)]
-                                : [Color(hex: 0x0B0B0D), Color(hex: 0x030305)],
-                            startPoint: .top, endPoint: .bottom
-                        )
+                        NyxelHomeGlass.fill(active: isActive)
                     )
             )
             .overlay(
@@ -514,10 +502,53 @@ private struct NyxelHomeTabBar: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
-                    .stroke(Color.white.opacity(isActive ? 0.22 : 0.08), lineWidth: 0.5)
+                    .strokeBorder(NyxelHomeGlass.edge(active: isActive), lineWidth: 1)
+                    .allowsHitTesting(false)
             )
-            .shadow(color: .black.opacity(0.75), radius: 10, x: 0, y: 6)
+            .shadow(color: isActive ? NyxelPalette.accent.opacity(0.20) : .black.opacity(0.75), radius: 10, x: 0, y: 4)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// Home-only black glass design. No interactive overlays.
+private enum NyxelHomeGlass {
+    static func fill(active: Bool = false) -> LinearGradient {
+        LinearGradient(stops: [
+            .init(color: active ? Color(hex: 0x234C59) : Color(hex: 0x3B3E44), location: 0),
+            .init(color: Color(hex: 0x141518), location: 0.22),
+            .init(color: Color(hex: 0x020203), location: 0.62),
+            .init(color: Color(hex: 0x101216), location: 0.90),
+            .init(color: active ? Color(hex: 0x10404E) : Color(hex: 0x292C32), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+    }
+    static func edge(active: Bool = false) -> LinearGradient {
+        LinearGradient(stops: [
+            .init(color: active ? NyxelPalette.accentHi : Color.white.opacity(0.78), location: 0),
+            .init(color: Color.white.opacity(0.22), location: 0.34),
+            .init(color: Color.white.opacity(0.12), location: 0.67),
+            .init(color: active ? NyxelPalette.accent : Color.white.opacity(0.55), location: 1)
+        ], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+private struct NyxelHomeBlackGlassBackground: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            LinearGradient(stops: [
+                .init(color: .black, location: 0),
+                .init(color: Color(hex: 0x16181C), location: 0.19),
+                .init(color: Color(hex: 0x363940), location: 0.205),
+                .init(color: Color(hex: 0x101114), location: 0.24),
+                .init(color: .black, location: 0.43),
+                .init(color: Color(hex: 0x0B0C0E), location: 0.76),
+                .init(color: Color(hex: 0x2C2F35), location: 0.79),
+                .init(color: .black, location: 0.90)
+            ], startPoint: .topTrailing, endPoint: .bottomLeading)
+            RadialGradient(colors: [Color.white.opacity(0.09), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }

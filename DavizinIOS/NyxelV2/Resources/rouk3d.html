@@ -365,6 +365,50 @@
   .uid-grid .item img{width:64px;height:64px;object-fit:contain;border-radius:8px;background:rgba(30,50,80,.6);border:1px solid rgba(160,198,244,.15)}
   .uid-grid .item span{font-size:.6rem;color:#8ba4c8;text-align:center;line-height:1.2;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .uid-missing{color:#f4a67a;font-size:.72rem;text-align:center;margin:12px 0 0;max-width:300px}
+
+  /* NYXEL Black Glass — appearance only; original layout and interactions. */
+  body{
+    background:
+      radial-gradient(ellipse at 100% 0%,rgba(190,200,212,.12),transparent 40%),
+      linear-gradient(140deg,#020203 0%,#0b0c0e 26%,#020203 47%,#090a0c 76%,#000 100%);
+  }
+  .viewer{
+    background:
+      radial-gradient(ellipse at 50% 76%,rgba(115,125,140,.16),transparent 48%),
+      linear-gradient(142deg,rgba(255,255,255,.23) 0%,rgba(255,255,255,.045) 13%,transparent 27%),
+      linear-gradient(320deg,rgba(255,255,255,.16) 0%,transparent 19%),
+      linear-gradient(145deg,#111216 0%,#030304 31%,#08090b 66%,#010102 100%);
+    border-color:rgba(215,225,239,.45);
+    border-top-color:rgba(255,255,255,.82);
+    border-bottom-color:rgba(255,255,255,.60);
+    box-shadow:0 0 0 1px #131519,0 16px 32px rgba(0,0,0,.8),inset 0 0 0 1px rgba(255,255,255,.12),inset 0 2px 8px rgba(255,255,255,.16);
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+  .viewer::before{
+    content:"";position:absolute;inset:0;z-index:0;pointer-events:none;border-radius:inherit;
+    background:
+      radial-gradient(ellipse 112% 54% at -15% -8%,transparent 69%,rgba(230,238,248,.48) 69.4%,rgba(120,130,145,.19) 70%,transparent 71.5%),
+      radial-gradient(ellipse 115% 48% at 110% 108%,transparent 72%,rgba(220,230,240,.35) 72.4%,rgba(125,135,150,.12) 73%,transparent 75%),
+      linear-gradient(139deg,transparent 12%,rgba(255,255,255,.06) 12.2%,transparent 31%,transparent 75%,rgba(255,255,255,.045) 75.2%,transparent 91%);
+  }
+  .viewer::after{
+    content:"";position:absolute;inset:1px;z-index:4;pointer-events:none;border-radius:inherit;
+    box-shadow:inset 1px 1px 2px rgba(255,255,255,.38),inset -1px -1px 2px rgba(255,255,255,.18);
+  }
+  .vignette{background:radial-gradient(ellipse 68% 74% at 50% 45%,transparent 52%,rgba(0,0,0,.20) 82%,rgba(0,0,0,.38) 100%)}
+  #stage.on{filter:drop-shadow(0 0 14px rgba(225,235,245,.10))}
+  .zchip,.zchip.sel{
+    background:linear-gradient(180deg,rgba(78,81,89,.78) 0%,rgba(18,19,22,.77) 24%,rgba(2,2,3,.90) 58%,rgba(11,12,15,.86) 89%,rgba(60,63,70,.76) 100%);
+    border-color:rgba(224,230,240,.52);border-top-color:rgba(255,255,255,.82);
+    box-shadow:0 7px 18px rgba(0,0,0,.58),inset 0 1px 3px rgba(255,255,255,.25),inset 0 -1px 2px rgba(255,255,255,.15);
+  }
+  .zchip::before{background:linear-gradient(175deg,rgba(255,255,255,.23),rgba(255,255,255,.03) 29%,transparent 48%)}
+  .zchip.sel{border-color:rgba(255,255,255,.88);box-shadow:0 0 10px rgba(220,230,245,.14),0 7px 18px rgba(0,0,0,.58),inset 0 1px 4px rgba(255,255,255,.32)}
+  .holo-mini{background:linear-gradient(145deg,#202329 0%,#08090b 36%,#030304 75%,#22262b 100%);border-color:rgba(175,210,226,.63);box-shadow:0 8px 21px rgba(0,0,0,.65),inset 0 1px 4px rgba(255,255,255,.24),0 0 8px rgba(0,212,255,.13)}
+  .holo-mini:not(.none)::before{background:radial-gradient(ellipse at 50% 55%,rgba(0,212,255,.14),transparent 68%)}
+  .holo-mini:not(.none) .holo-mini-ph{color:#00d4ff;text-shadow:0 0 10px rgba(0,212,255,.4)}
+  .tpill,.marr{background:linear-gradient(180deg,#292c32,#08090b 48%,#020203);border-color:rgba(255,255,255,.43)}
+
 </style>
 </head>
 <body>
@@ -1356,7 +1400,7 @@
 
       floorRing=new THREE.Mesh(
         new THREE.RingGeometry(0.72,0.88,48),
-        new THREE.MeshBasicMaterial({color:0x2fb6ff,side:THREE.DoubleSide,transparent:true,opacity:0.18,blending:THREE.AdditiveBlending})
+        new THREE.MeshBasicMaterial({color:0xe6edf5,side:THREE.DoubleSide,transparent:true,opacity:0.64,blending:THREE.AdditiveBlending})
       );
       floorRing.rotation.x=-Math.PI/2;
       floorRing.position.y=0.01;
@@ -1364,7 +1408,7 @@
 
       floorDisc=new THREE.Mesh(
         new THREE.CircleGeometry(0.90,48),
-        new THREE.MeshBasicMaterial({color:0x1a3366,side:THREE.DoubleSide,transparent:true,opacity:0.10})
+        new THREE.MeshBasicMaterial({color:0x101216,side:THREE.DoubleSide,transparent:true,opacity:0.82})
       );
       floorDisc.rotation.x=-Math.PI/2;
       floorDisc.position.y=0.005;

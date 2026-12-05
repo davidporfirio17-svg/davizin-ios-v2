@@ -69,17 +69,12 @@ struct NyxelApp: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(NyxelPalette.accentSoft(0.14))
-                    .frame(width: 72, height: 72)
-                Circle()
-                    .stroke(NyxelPalette.accent.opacity(0.6), lineWidth: 1)
-                    .frame(width: 72, height: 72)
-                Image(systemName: "square.stack.3d.up.fill")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(NyxelPalette.accent)
-            }
+            Image("NyxelLogo")
+                .renderingMode(.original)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 72, height: 72)
+                .accessibilityLabel("Logo NYXEL")
             .shadow(color: NyxelPalette.accent.opacity(0.35), radius: 12, x: 0, y: 0)
             .frame(maxWidth: .infinity, alignment: .center)
 
