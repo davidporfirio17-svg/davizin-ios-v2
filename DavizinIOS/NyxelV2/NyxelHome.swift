@@ -1376,11 +1376,6 @@ private struct NyxelShortcutsSheet: View {
     @Binding var isPresented: Bool
     @Environment(\.dismiss) private var dismiss
 
-    @AppStorage("nyxel_v2_icloud_open")    private var icloudOpen: String = ""
-    @AppStorage("nyxel_v2_icloud_inject")  private var icloudInject: String = ""
-    @AppStorage("nyxel_v2_icloud_clean")   private var icloudClean: String = ""
-    @State private var editMode: Bool = false
-
     private var env: NyxelGameEnv { NyxelGameEnv(rawValue: envRaw) ?? .ffMax }
 
     private var openEntry: ShortcutEntry {
@@ -1388,21 +1383,18 @@ private struct NyxelShortcutsSheet: View {
             title: "Abrir \(env.label)",
             subtitle: "Lanza el juego directamente",
             icon: "gamecontroller.fill",
-            deepLink: env == .ffMax ? "freefiremax://" : "freefire://",
-            icloudBinding: $icloudOpen
+            deepLink: env == .ffMax ? "freefiremax://" : "freefire://"
         )
     }
 
     private var injectEntry: ShortcutEntry {
         .init(title: "Inyectar", subtitle: "Aplica el holograma", icon: "bolt.fill",
-              deepLink: "nyxelext://inject",
-              icloudBinding: $icloudInject)
+              deepLink: "nyxelext://inject")
     }
 
     private var cleanEntry: ShortcutEntry {
         .init(title: "Limpiar", subtitle: "Restaura el asset original", icon: "trash.fill",
-              deepLink: "nyxelext://clean",
-              icloudBinding: $icloudClean)
+              deepLink: "nyxelext://clean")
     }
 
     var body: some View {
@@ -1424,16 +1416,6 @@ private struct NyxelShortcutsSheet: View {
                                 .foregroundStyle(.white)
                         }
                         Spacer()
-                        Button {
-                            HapticsService.light()
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { editMode.toggle() }
-                        } label: {
-                            Image(systemName: editMode ? "checkmark" : "link.badge.plus")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Color.white.opacity(0.75))
-                                .frame(width: 32, height: 32)
-                                .background(Circle().fill(Color(hex: 0x14141A)))
-                        }.buttonStyle(.plain)
                         Button { dismiss() } label: {
                             Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(Color.white.opacity(0.6))
@@ -1470,7 +1452,6 @@ private struct NyxelShortcutsSheet: View {
         let subtitle: String
         let icon: String
         let deepLink: String
-        let icloudBinding: Binding<String>
     }
 
     @State private var copiedLink: String = ""
@@ -1478,157 +1459,120 @@ private struct NyxelShortcutsSheet: View {
     @ViewBuilder
     private func shortcutCard(_ e: ShortcutEntry) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: e.icon)
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(e.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                    Text(e.subtitle).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
-                }
-                Spacer()
-            }
-
-            // Link del atajo (deep link de Nyxel o de Free Fire). Un tap lo
-            // copia al clipboard para pegarlo en la acción "Abrir URL" de
-            // Atajos.
-            Button {
-                HapticsService.light()
-                UIPasteboard.general.string = e.deepLink
-                copiedLink = e.deepLink
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    if copiedLink == e.deepLink { copiedLink = "" }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "link")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(0.65))
-                    Text(e.deepLink)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.85))
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    Spacer(minLength: 4)
-                    if copiedLink == e.deepLink {
-                        HStack(spacing: 3) {
-                            Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy))
-                            Text("COPIADO").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(0.8)
-                        }
-                        .foregroundStyle(NyxelPalette.success)
-                    } else {
-                        HStack(spacing: 3) {
-                            Image(systemName: "doc.on.doc").font(.system(size: 10, weight: .bold))
-                            Text("COPIAR").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(0.8)
-                        }
-                        .foregroundStyle(Color.white.opacity(0.65))
-                    }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.45)))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.12), lineWidth: 0.6))
-            }
-            .buttonStyle(.plain)
-
-            let hasLink = !e.icloudBinding.wrappedValue.isEmpty
-
-            HStack(spacing: 8) {
-                Button {
-                    HapticsService.light()
-                    if hasLink,
-                       let encoded = e.icloudBinding.wrappedValue
-                            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-                       let url = URL(string: "shortcuts://import-shortcut?url=\(encoded)&name=\(e.title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
-                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                    } else if let url = URL(string: "shortcuts://create-shortcut") {
-                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: hasLink ? "square.and.arrow.down.fill" : "arrow.up.right.square.fill")
-                            .font(.system(size: 12, weight: .bold))
-                        Text(hasLink ? "Instalar atajo" : "Abrir en Atajos")
-                            .font(.system(size: 12, weight: .heavy, design: .rounded))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(LinearGradient(colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)], startPoint: .top, endPoint: .bottom))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(Color.white.opacity(hasLink ? 0.32 : 0.22), lineWidth: 0.6)
-                    )
-                }
-                .buttonStyle(.plain)
-
-                if hasLink {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 10, weight: .bold))
-                        Text("1 tap")
-                            .font(.system(size: 10, weight: .heavy, design: .rounded))
-                    }
-                    .foregroundStyle(NyxelPalette.success)
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Capsule().fill(NyxelPalette.success.opacity(0.12)))
-                    .overlay(Capsule().stroke(NyxelPalette.success.opacity(0.4), lineWidth: 0.6))
-                } else {
-                    Text(e.siriPhrase)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.4))
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                }
-                Spacer()
-            }
-
-            if editMode {
-                HStack(spacing: 6) {
-                    Image(systemName: "link")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.5))
-                    TextField("", text: e.icloudBinding,
-                              prompt: Text("Pega link iCloud del atajo")
-                                .foregroundColor(Color.white.opacity(0.35)))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.white)
-                        .autocorrectionDisabled(true)
-                        .textInputAutocapitalization(.never)
-                    if !e.icloudBinding.wrappedValue.isEmpty {
-                        Button {
-                            HapticsService.light()
-                            e.icloudBinding.wrappedValue = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color.white.opacity(0.5))
-                        }.buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.4)))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.1), lineWidth: 0.6))
-            }
+            cardHeader(e)
+            linkPill(e)
+            openEditorButton(e)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(NyxelHomeGlass.fill())
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.08), .clear], startPoint: .top, endPoint: .center))
-                .blendMode(.plusLighter).allowsHitTesting(false)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
-                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
-        )
+        .background(cardBackground)
+        .overlay(cardHighlight)
+        .overlay(cardStroke)
+    }
+
+    private func cardHeader(_ e: ShortcutEntry) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: 40, height: 40)
+                Image(systemName: e.icon)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                Text(e.subtitle).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
+            }
+            Spacer()
+        }
+    }
+
+    private func linkPill(_ e: ShortcutEntry) -> some View {
+        let isCopied = copiedLink == e.deepLink
+        return Button {
+            HapticsService.light()
+            UIPasteboard.general.string = e.deepLink
+            copiedLink = e.deepLink
+            let link = e.deepLink
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                if copiedLink == link { copiedLink = "" }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "link")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.65))
+                Text(e.deepLink)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Spacer(minLength: 4)
+                copyBadge(isCopied: isCopied)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.45)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.12), lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func copyBadge(isCopied: Bool) -> some View {
+        if isCopied {
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy))
+                Text("COPIADO").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(0.8)
+            }
+            .foregroundStyle(NyxelPalette.success)
+        } else {
+            HStack(spacing: 3) {
+                Image(systemName: "doc.on.doc").font(.system(size: 10, weight: .bold))
+                Text("COPIAR").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(0.8)
+            }
+            .foregroundStyle(Color.white.opacity(0.65))
+        }
+    }
+
+    private func openEditorButton(_ e: ShortcutEntry) -> some View {
+        Button {
+            HapticsService.light()
+            UIPasteboard.general.string = e.deepLink
+            copiedLink = e.deepLink
+            if let url = URL(string: "shortcuts://create-shortcut") {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus.circle.fill").font(.system(size: 12, weight: .bold))
+                Text("Crear atajo con este link").font(.system(size: 12, weight: .heavy, design: .rounded))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(NyxelHomeGlass.fill())
+    }
+    private var cardHighlight: some View {
+        RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+            .fill(LinearGradient(colors: [Color.white.opacity(0.08), .clear], startPoint: .top, endPoint: .center))
+            .blendMode(.plusLighter).allowsHitTesting(false)
+    }
+    private var cardStroke: some View {
+        RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+            .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
     }
 
     private var openAccessibilityButton: some View {
