@@ -22,7 +22,7 @@ struct NyxelHome: View {
     @State private var activeTab: HomeTab = .inicio
 
     enum HomeTab: String, CaseIterable, Identifiable {
-        case inicio, estado, recargas
+        case inicio, estado, cuenta
         var id: String { rawValue }
     }
 
@@ -39,10 +39,17 @@ struct NyxelHome: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true })
-                    NyxelHomeHeroCard()
-                    if manualMode {
-                        NyxelManualButtons()
-                            .transition(.scale.combined(with: .opacity))
+                    switch activeTab {
+                    case .inicio:
+                        NyxelHomeHeroCard()
+                        if manualMode {
+                            NyxelManualButtons()
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    case .estado:
+                        NyxelEstadoView()
+                    case .cuenta:
+                        NyxelCuentaView()
                     }
                     NyxelHomeTabBar(active: $activeTab)
                 }
@@ -473,9 +480,9 @@ private struct NyxelHomeTabBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            tabCard(.inicio,   icon: "scope",             label: "Inicio")
-            tabCard(.estado,   icon: "waveform.path.ecg", label: "Estado")
-            tabCard(.recargas, icon: "crown.fill",        label: "Recargas")
+            tabCard(.inicio, icon: "scope",             label: "Inicio")
+            tabCard(.estado, icon: "waveform.path.ecg", label: "Estado")
+            tabCard(.cuenta, icon: "person.crop.circle.fill", label: "Cuenta")
         }
         .frame(maxWidth: .infinity, alignment: .center)
     }
@@ -546,6 +553,299 @@ private enum NyxelHomeGlass {
             .init(color: Color.white.opacity(0.12), location: 0.67),
             .init(color: active ? NyxelPalette.accent : Color.white.opacity(0.55), location: 1)
         ], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+// MARK: - Cuenta view (LICENSE STATUS + DEVICE + LOGS, BlackGlass)
+// Datos interactivos por ahora — se cablean al motor real más tarde.
+
+private struct NyxelCuentaView: View {
+    private var buildNumber: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "dev"
+    }
+    private var shortVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0"
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            cuentaHeader
+            licenseCard
+            deviceCard
+            logsCard
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var cuentaHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle().fill(Color.white).frame(width: 6, height: 6)
+                Text("CONFIGURACIÓN")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(Color.white.opacity(0.85))
+            }
+            Text("Cuenta")
+                .font(.system(size: 34, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+            Text("Licencia, dispositivo y logs.")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.white.opacity(0.55))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var licenseCard: some View {
+        cardShell {
+            HStack {
+                Text("LICENSE STATUS")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(Color.white.opacity(0.85))
+                Spacer()
+            }
+
+            HStack(alignment: .center) {
+                Text("ACTIVA")
+                    .font(.system(size: 42, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Spacer()
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(NyxelPalette.success.opacity(0.22))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: "checkmark.shield.fill")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(NyxelPalette.success)
+                }
+            }
+
+            VStack(spacing: 10) {
+                row("KEY",       value: "••••••••1D30", mono: true)
+                row("PLAN",      value: "semana")
+                row("DURACIÓN",  value: "7 días")
+                row("ACTIVADA",  value: "02 Dec 2026 at 4:19 PM")
+                row("EXPIRA",    value: "09 Dec 2026 at 4:00 PM")
+                row("RESTANTE",  value: "6d 23h")
+            }
+            .padding(.top, 6)
+
+            HStack(spacing: 10) {
+                statChip(label: "BUILD", value: buildNumber)
+                statChip(label: "VERSION", value: shortVersion)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private var deviceCard: some View {
+        cardShell {
+            HStack {
+                Text("DEVICE")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(Color.white.opacity(0.85))
+                Spacer()
+            }
+            row("MODEL", value: "iPhone18,3")
+            row("iOS",   value: "27.2.1")
+            HStack {
+                Text("COMPATIBILITY")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(1.5)
+                    .foregroundStyle(Color.white.opacity(0.55))
+                Spacer()
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(NyxelPalette.success)
+                    Text("SUPPORTED")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(1.2)
+                        .foregroundStyle(NyxelPalette.success)
+                }
+            }
+        }
+    }
+
+    private var logsCard: some View {
+        cardShell {
+            HStack {
+                Text("LOGS")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(Color.white.opacity(0.85))
+                Spacer()
+                HStack(spacing: 4) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("Ver todo")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(Color.white.opacity(0.65))
+            }
+
+            VStack(spacing: 8) {
+                logLine(time: "4:19", level: .info, text: "Sesión iniciada · licencia ACTIVA")
+                logLine(time: "4:19", level: .info, text: "Dispositivo iPhone18,3 marcado SUPPORTED")
+                logLine(time: "4:19", level: .warn, text: "Motor NX-v2 en modo simulador (sin inyección)")
+                logLine(time: "—",    level: .idle, text: "Esperando acción...")
+            }
+            .padding(.top, 4)
+
+            Text("Los logs aparecerán aquí cuando el motor haga su trabajo. Por ahora son de prueba.")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(0.4))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private enum LogLevel { case info, warn, error, idle
+        var color: Color {
+            switch self {
+            case .info:  return NyxelPalette.success
+            case .warn:  return NyxelPalette.warning
+            case .error: return NyxelPalette.danger
+            case .idle:  return Color.white.opacity(0.35)
+            }
+        }
+    }
+
+    private func logLine(time: String, level: LogLevel, text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(time)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(Color.white.opacity(0.4))
+                .frame(width: 32, alignment: .leading)
+            Circle()
+                .fill(level.color)
+                .frame(width: 6, height: 6)
+                .padding(.top, 5)
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Color.white.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.white.opacity(0.03))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
+    }
+
+    private func row(_ label: String, value: String, mono: Bool = false) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .tracking(1.5)
+                .foregroundStyle(Color.white.opacity(0.55))
+            Spacer()
+            Text(value)
+                .font(mono
+                      ? .system(size: 14, weight: .semibold, design: .monospaced)
+                      : .system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+
+    private func statChip(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .tracking(1.8)
+                .foregroundStyle(Color.black.opacity(0.55))
+            Text(value)
+                .font(.system(size: 22, weight: .heavy, design: .rounded))
+                .foregroundStyle(.black)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white)
+        )
+    }
+
+    @ViewBuilder
+    private func cardShell<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .fill(NyxelHomeGlass.fill())
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.08), .clear],
+                        startPoint: .top, endPoint: .center
+                    )
+                )
+                .blendMode(.plusLighter)
+                .allowsHitTesting(false)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1)
+                .allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
+    }
+}
+
+// MARK: - Estado view (placeholder)
+
+private struct NyxelEstadoView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform.path.ecg")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(NyxelPalette.success)
+                Text("ESTADO DEL MOTOR")
+                    .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    .tracking(1.6)
+                    .foregroundStyle(.white)
+            }
+            Text("Monitorea el motor NX-v2 y la sesión activa.")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.white.opacity(0.6))
+            Text("Próximamente.")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.4))
+                .padding(.top, 4)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .fill(NyxelHomeGlass.fill())
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1)
+                .allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
     }
 }
 
