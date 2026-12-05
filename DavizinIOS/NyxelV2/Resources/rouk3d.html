@@ -54,41 +54,53 @@
   .spin{width:30px;height:30px;border:3px solid rgba(80,150,255,.25);border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite;margin:0 auto 10px}
   @keyframes r{to{transform:rotate(360deg)}}
 
-  /* Chips estilo liquid glass iOS 26 — vidrio claro semitransparente,
-     reflejo interior, borde apenas visible. Nada de azul genérico. */
-  .zchip{position:absolute;z-index:5;display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border-radius:999px;cursor:pointer;
-    font:inherit;font-weight:700;font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.96);
+  /* Chips estilo onyx glass — negro brillante profundo con reflejo superior
+     tipo esmalte piano, borde fino blanco translúcido. Premium, no genérico. */
+  .zchip{position:absolute;z-index:5;display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;cursor:pointer;
+    font:inherit;font-weight:700;font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.96);
     background:
-      linear-gradient(135deg, rgba(255,255,255,.18) 0%, rgba(255,255,255,.06) 48%, rgba(255,255,255,.12) 100%),
-      rgba(255,255,255,.04);
-    border:0.5px solid rgba(255,255,255,.28);
-    -webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
+      linear-gradient(180deg,
+        rgba(28,28,38,.78) 0%,
+        rgba(14,14,22,.88) 42%,
+        rgba(6,6,12,.92) 100%);
+    border:0.5px solid rgba(255,255,255,.14);
+    -webkit-backdrop-filter:blur(28px) saturate(1.5);backdrop-filter:blur(28px) saturate(1.5);
     box-shadow:
-      0 14px 34px -18px rgba(0,0,0,.65),
-      inset 0 1px 0 rgba(255,255,255,.4),
-      inset 0 -1px 0 rgba(255,255,255,.06);
+      0 18px 40px -20px rgba(0,0,0,.85),
+      0 2px 6px -2px rgba(0,0,0,.5),
+      inset 0 1px 0 rgba(255,255,255,.14),
+      inset 0 -1px 0 rgba(255,255,255,.03);
     transition:transform .18s cubic-bezier(.34,1.56,.64,1), background .22s, border-color .22s, box-shadow .22s;
     will-change:transform;
-    text-shadow:0 1px 1px rgba(0,0,0,.35)}
+    text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  /* Reflejo superior tipo esmalte piano — el toque que diferencia onyx glass
+     de "fondo negro genérico". */
   .zchip::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-    background:linear-gradient(180deg, rgba(255,255,255,.18) 0%, transparent 42%);
-    opacity:.7}
+    background:linear-gradient(180deg,
+      rgba(255,255,255,.22) 0%,
+      rgba(255,255,255,.04) 28%,
+      transparent 48%);
+    opacity:.9}
   .zchip:active{transform:scale(.94)}
-  .zchip .dot{color:rgba(255,255,255,.85);font-size:.58rem;filter:drop-shadow(0 0 4px rgba(255,255,255,.4))}
-  .zchip .ar{color:rgba(255,255,255,.55);margin-left:2px;font-size:.88rem;font-weight:600}
+  .zchip .dot{color:rgba(255,255,255,.75);font-size:.58rem;filter:drop-shadow(0 0 4px rgba(255,255,255,.3))}
+  .zchip .ar{color:rgba(255,255,255,.5);margin-left:2px;font-size:.88rem;font-weight:600}
   .zchip.cTL{top:28%;left:3%}
   .zchip.cTR{top:18%;right:3%}
   .zchip.cMR{top:42%;right:3%}
   .zchip.cBL{top:58%;left:3%}
   .zchip.sel{
     background:
-      linear-gradient(135deg, rgba(255,255,255,.28) 0%, rgba(255,255,255,.10) 48%, rgba(255,255,255,.18) 100%),
-      rgba(255,255,255,.07);
-    border-color:rgba(255,255,255,.55);
+      linear-gradient(180deg,
+        rgba(44,44,56,.85) 0%,
+        rgba(20,20,30,.92) 42%,
+        rgba(8,8,16,.95) 100%);
+    border-color:rgba(255,255,255,.3);
     box-shadow:
-      0 18px 44px -18px rgba(0,0,0,.7),
-      inset 0 1px 0 rgba(255,255,255,.55),
-      inset 0 -1px 0 rgba(255,255,255,.08)}
+      0 22px 50px -20px rgba(0,0,0,.9),
+      0 0 0 1px rgba(255,255,255,.08),
+      inset 0 1px 0 rgba(255,255,255,.28),
+      inset 0 -1px 0 rgba(255,255,255,.04)}
+  .zchip.sel::before{opacity:1}
   .zchip.sel .dot{color:#fff}
   .zchip.sel .ar{color:#fff}
   .zchip::after{content:'';position:absolute;top:50%;height:1px;width:22px;z-index:-1}
@@ -266,20 +278,6 @@
       transparent 72%)}
   .holo-mini.none .holo-mini-ph{color:#ff8ea0}
   .holo-mini:active{transform:scale(.96)}
-  /* Meta bar (nombre + dots) dentro de la mini — muestra qué holo hay y en qué
-     posición del ciclo. */
-  .holo-mini-meta{position:absolute;left:0;right:0;bottom:0;z-index:3;
-    padding:5px 8px 6px;
-    background:linear-gradient(180deg,transparent,rgba(5,5,12,.82) 55%);
-    display:flex;align-items:center;justify-content:space-between;gap:6px;
-    pointer-events:none}
-  .holo-mini-name{font-size:.52rem;font-weight:800;letter-spacing:.14em;
-    color:#fff;text-transform:uppercase;line-height:1;
-    text-shadow:0 1px 4px rgba(0,0,0,.7);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
-  .holo-mini-dots{display:inline-flex;gap:3px;flex-shrink:0}
-  .holo-mini-dots i{width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.3);display:inline-block}
-  .holo-mini-dots i.on{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.6)}
 
   .holo-head .lbl{display:flex;align-items:center;gap:10px;font-size:.82rem;font-weight:800;letter-spacing:.22em;color:var(--ink);text-transform:uppercase}
   .holo-head .bar{width:4px;height:17px;border-radius:2px;background:var(--accent-2);box-shadow:0 0 10px rgba(122,92,255,.5)}
@@ -413,10 +411,6 @@
       <img class="holo-mini-img" id="holoMiniImg" alt="">
       <div class="holo-mini-ph" id="holoMiniPh">◇</div>
       <div class="holo-mini-stage"></div>
-      <div class="holo-mini-meta">
-        <span class="holo-mini-name" id="holoMiniName">—</span>
-        <span class="holo-mini-dots" id="holoMiniDots"></span>
-      </div>
     </div>
 
     <div class="mnav">
@@ -892,14 +886,10 @@
     var mini=document.getElementById('holoMini');
     var img=document.getElementById('holoMiniImg');
     var ph=document.getElementById('holoMiniPh');
-    var nameEl=document.getElementById('holoMiniName');
-    var dotsEl=document.getElementById('holoMiniDots');
     if(!mini||!img||!ph) return;
-    var holo=null,idxReal=-1;
-    var reales=[];
+    var holo=null;
     for(var i=0;i<HOLOS.length;i++){
-      if(HOLOS[i].id===id){holo=HOLOS[i];}
-      if(!HOLOS[i].none){reales.push(HOLOS[i]);if(HOLOS[i].id===id)idxReal=reales.length-1;}
+      if(HOLOS[i].id===id){holo=HOLOS[i];break;}
     }
     if(!holo||holo.none){
       // Sin holo o SIN HOLO → ocultamos la mini preview para no distraer.
@@ -912,15 +902,6 @@
     }
     mini.classList.remove('none');
     mini.classList.add('show');
-    if(nameEl)nameEl.textContent=holo.name||holo.id;
-    if(dotsEl){
-      dotsEl.innerHTML='';
-      for(var d=0;d<reales.length && d<8;d++){
-        var dot=document.createElement('i');
-        if(d===idxReal)dot.className='on';
-        dotsEl.appendChild(dot);
-      }
-    }
     // La URL puede venir directa de arr[i].image O vía NYXEL_setHoloImage
     // como dataURL. Cache primero, luego la URL remota.
     var src=(window._nyxelHoloImgs&&window._nyxelHoloImgs[id])||holo.image||'';

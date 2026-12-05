@@ -34,7 +34,9 @@ struct NyxelHome: View {
                 VStack(spacing: 16) {
                     NyxelHomeTopBar(onLogout: onLogout)
                     NyxelHomeHeroCard()
-                    NyxelHomeGameInfoCard()
+                    // Card "FREE FIRE · INFO DEL JUEGO" quitada: se ve genérica y
+                    // roba espacio. Toda la UI se concentra ahora en el hero
+                    // interactivo (personaje + chips + mini holograma).
                     NyxelHomeTabBar(active: $activeTab)
                 }
                 .padding(.horizontal, 16)
