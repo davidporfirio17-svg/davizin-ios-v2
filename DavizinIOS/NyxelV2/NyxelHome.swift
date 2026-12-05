@@ -1230,10 +1230,10 @@ private struct NyxelShortcutsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Image(systemName: "sparkles")
+                Image(systemName: "circle.circle.fill")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Color.white.opacity(0.85))
-                Text("ATAJOS RÁPIDOS")
+                Text("ASSISTIVETOUCH")
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .tracking(2)
                     .foregroundStyle(Color.white.opacity(0.85))
@@ -1264,10 +1264,27 @@ private struct NyxelShortcutsCard: View {
                 }
             }
 
-            Text("Añade estos atajos a la app Atajos de iOS para activarlos sin abrir Nyxel, incluso dentro del juego.")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.45))
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Agrégalos a la bolita de AssistiveTouch (Ajustes › Accesibilidad › Tocar › AssistiveTouch) para activarlos desde dentro del juego, sin abrir Nyxel.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.45))
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    HapticsService.light()
+                    if let url = URL(string: "App-Prefs:root=ACCESSIBILITY") {
+                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9, weight: .bold))
+                        Text("Abrir Accesibilidad")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.white.opacity(0.75))
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
