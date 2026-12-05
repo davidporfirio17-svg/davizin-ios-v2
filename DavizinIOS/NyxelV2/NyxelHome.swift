@@ -560,6 +560,16 @@ private enum NyxelHomeGlass {
 // Datos interactivos por ahora — se cablean al motor real más tarde.
 
 private struct NyxelCuentaView: View {
+    @State private var logs: [LogEntry] = NyxelCuentaView.defaultLogs
+    @State private var copied: Bool = false
+
+    private static let defaultLogs: [LogEntry] = [
+        .init(time: "4:19", level: .info, text: "Sesión iniciada · licencia ACTIVA"),
+        .init(time: "4:19", level: .info, text: "Dispositivo iPhone18,3 marcado SUPPORTED"),
+        .init(time: "4:19", level: .warn, text: "Motor NX-v2 en modo simulador (sin inyección)"),
+        .init(time: "—",    level: .idle, text: "Esperando acción...")
+    ]
+
     private var buildNumber: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "dev"
     }
@@ -678,23 +688,47 @@ private struct NyxelCuentaView: View {
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .tracking(2)
                     .foregroundStyle(Color.white.opacity(0.85))
+                Text("· \(logs.count)")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.4))
                 Spacer()
-                HStack(spacing: 4) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.system(size: 10, weight: .bold))
-                    Text("Ver todo")
-                        .font(.system(size: 11, weight: .semibold))
+                logAction(icon: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copiado" : "Copiar") {
+                    HapticsService.light()
+                    UIPasteboard.general.string = logs.map { "\($0.time) · \($0.level.tag) · \($0.text)" }.joined(separator: "\n")
+                    withAnimation(.easeOut(duration: 0.18)) { copied = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                        withAnimation(.easeOut(duration: 0.2)) { copied = false }
+                    }
                 }
-                .foregroundStyle(Color.white.opacity(0.65))
+                logAction(icon: "trash", label: "Limpiar") {
+                    HapticsService.light()
+                    withAnimation(.easeOut(duration: 0.18)) { logs = [] }
+                }
             }
 
-            VStack(spacing: 8) {
-                logLine(time: "4:19", level: .info, text: "Sesión iniciada · licencia ACTIVA")
-                logLine(time: "4:19", level: .info, text: "Dispositivo iPhone18,3 marcado SUPPORTED")
-                logLine(time: "4:19", level: .warn, text: "Motor NX-v2 en modo simulador (sin inyección)")
-                logLine(time: "—",    level: .idle, text: "Esperando acción...")
+            if logs.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "tray")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.35))
+                    Text("Sin registros")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                    Text("Los logs volverán a aparecer cuando el motor actúe.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.35))
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(logs) { entry in
+                        logLine(entry: entry)
+                    }
+                }
+                .padding(.top, 4)
             }
-            .padding(.top, 4)
 
             Text("Los logs aparecerán aquí cuando el motor haga su trabajo. Por ahora son de prueba.")
                 .font(.system(size: 11))
@@ -704,7 +738,35 @@ private struct NyxelCuentaView: View {
         }
     }
 
-    private enum LogLevel { case info, warn, error, idle
+    private func logAction(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 10, weight: .bold))
+                Text(label).font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(Color.white.opacity(0.85))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 999, style: .continuous)
+                    .fill(Color.white.opacity(0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 999, style: .continuous)
+                    .stroke(Color.white.opacity(0.18), lineWidth: 0.6)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    struct LogEntry: Identifiable {
+        let id = UUID()
+        let time: String
+        let level: LogLevel
+        let text: String
+    }
+
+    enum LogLevel { case info, warn, error, idle
         var color: Color {
             switch self {
             case .info:  return NyxelPalette.success
@@ -713,6 +775,18 @@ private struct NyxelCuentaView: View {
             case .idle:  return Color.white.opacity(0.35)
             }
         }
+        var tag: String {
+            switch self {
+            case .info: return "INFO"
+            case .warn: return "WARN"
+            case .error: return "ERROR"
+            case .idle: return "IDLE"
+            }
+        }
+    }
+
+    private func logLine(entry: LogEntry) -> some View {
+        logLine(time: entry.time, level: entry.level, text: entry.text)
     }
 
     private func logLine(time: String, level: LogLevel, text: String) -> some View {
