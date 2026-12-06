@@ -4,7 +4,7 @@ const CFG = 'cfg:app', APW = 'cfg:adminpw', LOGP = 'log:', REPP = 'rep:', RLP = 
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const enc = new TextEncoder();
 const MAXTS = 9999999999999, HOUR = 3600e3, DAY = 86400e3;
-const RE_UID = /^\d{5,15}$/, RE_KEY = /^[A-Z0-9-]{4,40}$/, RE_UDID = /^[0-9A-F-]{24,40}$/, RE_USER = /^[a-z0-9_]{3,20}$/;
+const RE_KEY = /^[A-Z0-9-]{4,40}$/, RE_UDID = /^[0-9A-F-]{24,40}$/, RE_USER = /^[a-z0-9_]{3,20}$/;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clip = (s, n) => String(s ?? '').slice(0, n);
@@ -244,14 +244,10 @@ async function apiLogin(req, env, ctxw) {
       : fail('UDID_PENDING', 'Tu dispositivo está pendiente de aprobación', 403, { udid_status: 'pending' });
   }
 
-  const uid = RE_UID.test(String(b.uid_ff ?? '').trim()) ? String(b.uid_ff).trim() : '', genv = normEnv(b.game_env);
-  if (cfg.lockUid && rec.uidff && uid && uid !== rec.uidff) return fail('KEY_OTHER_UID', 'Esta key ya está registrada con otro UID de Free Fire');
-  const uidChange = !!uid && uid !== rec.uidff, envChange = !!genv && genv !== rec.device?.env;
-  if (uidChange) addHist(rec, 'app', rec.uidff ? `Cambió UID FF ${rec.uidff} → ${uid}` : `UID FF registrado ${uid}`, t);
-  if (uidChange) rec.uidff = uid;
+  const genv = normEnv(b.game_env), envChange = !!genv && genv !== rec.device?.env;
   if (envChange) rec.device = { ...(rec.device || {}), env: genv };
   const first = !rec.activated, bind = !rec.udid;
-  if (first || bind || uidChange || envChange || t - (rec.lastSeen || 0) > 10 * 60e3) {
+  if (first || bind || envChange || t - (rec.lastSeen || 0) > 10 * 60e3) {
     if (first) rec.activated = t;
     if (bind) rec.udid = udid;
     if (first || bind) addHist(rec, 'app', `${first ? 'Activada' : 'Vinculada'} en ${info.model || 'iPhone'} · ${udid.slice(0, 8)}…`, t);
@@ -271,7 +267,7 @@ async function apiLogin(req, env, ctxw) {
       activated_at: rec.activated, duration_seconds: d || null, expires_at: exp,
       remaining_seconds: remainingSec(rec, ctx), udid_status: 'approved', server_time: t,
       notice: noticeOf(cfg), whatsapp: cfg.whatsapp || '',
-      uid_ff: rec.uidff || null, game_env: rec.device?.env || null, game: gameOf(cfg), app: appOf(cfg)
+      game_env: rec.device?.env || null, game: gameOf(cfg), app: appOf(cfg)
     }
   });
 }
@@ -306,7 +302,7 @@ async function apiTokenAuth(req, env) {
   return { id, ...tok };
 }
 function keyInfo(key, r, ctx) {
-  return { key, state: keyState(r, ctx), plan: planLabel(durSec(r)), duration_seconds: durSec(r) || null, remaining_seconds: remainingSec(r, ctx), activated_at: r.activated || null, expires_at: expiresAt(r, ctx), device_bound: !!r.udid, paused: !!r.paused, trial: !!r.trial, vendor: r.vendor || '', note: r.note || '', client: r.client || '', uid_ff: r.uidff || null, created: r.created || null };
+  return { key, state: keyState(r, ctx), plan: planLabel(durSec(r)), duration_seconds: durSec(r) || null, remaining_seconds: remainingSec(r, ctx), activated_at: r.activated || null, expires_at: expiresAt(r, ctx), device_bound: !!r.udid, paused: !!r.paused, trial: !!r.trial, vendor: r.vendor || '', note: r.note || '', client: r.client || '', created: r.created || null };
 }
 async function apiKeys(req, env, p) {
   const tok = await apiTokenAuth(req, env);
@@ -630,9 +626,9 @@ async function viewKeys(env, me, url, created) {
     const d = durSec(r), exp = expiresAt(r, ctx);
     const dev = r.udid ? `<span>UDID <b class="mono">${esc(r.udid.slice(0, 8))}…${esc(r.udid.slice(-4))}</b></span>` : r.hwid ? '<span>Dispositivo anterior (aún sin UDID)</span>' : '<span>Sin dispositivo</span>';
     const why = s === 'paused' && !r.paused ? ' · VENDEDOR' : '';
-    return `<div class="item glass" data-q="${esc((key + ' ' + (r.note || '') + ' ' + (r.client || '') + ' ' + (r.vendor || '') + ' ' + (r.udid || '') + ' ' + (r.uidff || '')).toUpperCase())}">
+    return `<div class="item glass" data-q="${esc((key + ' ' + (r.note || '') + ' ' + (r.client || '') + ' ' + (r.vendor || '') + ' ' + (r.udid || '')).toUpperCase())}">
       <div class="ihead"><label class="pickl"><input type="checkbox" class="pick" name="keys" value="${esc(key)}" form="bulk"><a class="mono" href="${keyLink(key)}">${esc(key)}</a></label><span class="chip c-${isSoon({ s, rem }) ? 'soon' : s}">${STATE_LABEL[s]}${why}${r.trial ? ' · PRUEBA' : ''}</span>${r.shared ? ' <span class="chip c-rejected">OTRO iPHONE</span>' : ''}</div>
-      <div class="meta">${r.client ? `<span>Cliente <b>${esc(r.client)}</b></span>` : ''}<span>Plan <b>${planLabel(d)}</b></span><span>${r.activated ? 'Restante' : 'Duración'} <b>${fmtDur(rem)}</b></span>${r.activated ? `<span>Activada <b>${fmtDate(r.activated)}</b></span>` : ''}${exp ? `<span>Vence <b>${s === 'paused' ? 'congelada' : fmtDate(exp)}</b></span>` : ''}${dev}${r.uidff ? `<span>UID FF <b class="mono">${esc(r.uidff)}</b></span>` : ''}<span>Usos <b>${r.uses || 0}</b></span>${r.device?.model ? `<span>${esc(r.device.model)} ${r.device.ios ? '· iOS ' + esc(r.device.ios) : ''}</span>` : ''}${me.admin && r.vendor ? `<span>Vendedor <b>${esc(r.vendor)}</b></span>` : ''}${r.price ? `<span>Precio <b>${money(r.price)}</b></span>` : ''}${r.note ? `<span>Nota <b>${esc(r.note)}</b></span>` : ''}</div>
+      <div class="meta">${r.client ? `<span>Cliente <b>${esc(r.client)}</b></span>` : ''}<span>Plan <b>${planLabel(d)}</b></span><span>${r.activated ? 'Restante' : 'Duración'} <b>${fmtDur(rem)}</b></span>${r.activated ? `<span>Activada <b>${fmtDate(r.activated)}</b></span>` : ''}${exp ? `<span>Vence <b>${s === 'paused' ? 'congelada' : fmtDate(exp)}</b></span>` : ''}${dev}<span>Usos <b>${r.uses || 0}</b></span>${r.device?.model ? `<span>${esc(r.device.model)} ${r.device.ios ? '· iOS ' + esc(r.device.ios) : ''}</span>` : ''}${me.admin && r.vendor ? `<span>Vendedor <b>${esc(r.vendor)}</b></span>` : ''}${r.price ? `<span>Precio <b>${money(r.price)}</b></span>` : ''}${r.note ? `<span>Nota <b>${esc(r.note)}</b></span>` : ''}</div>
       <div class="acts"><button class="btn sm ghost" data-copy="${esc(key)}">Copiar</button><a class="btn sm ghost" href="${keyLink(key)}">Ver / editar</a>
         ${d ? postBtn('/keys/act', { key, a: 'renew', ret }, 'Renovar', 'ghost', `¿Renovar ${key} con otro ${planLabel(r.base || d).toLowerCase()} (${fmtDur(r.base || d)})?${me.admin ? '' : ' Usa 1 crédito.'}`) : ''}
         ${s === 'expired' ? '' : r.paused ? postBtn('/keys/act', { key, a: 'resume', ret }, 'Reanudar') : postBtn('/keys/act', { key, a: 'pause', ret }, 'Pausar')}
@@ -662,15 +658,15 @@ async function viewKeys(env, me, url, created) {
     <button class="btn">Crear</button></form></details>
     ${vf ? `<div class="banner">Mostrando solo keys de <b>${esc(vf)}</b> · <a href="/keys?f=${f}">quitar filtro</a></div>` : ''}
     <div class="acts" style="margin:0 0 12px"><a class="btn sm ghost" href="/keys/csv?f=${f}${vf ? '&v=' + encodeURIComponent(vf) : ''}">Descargar esta lista (Excel)</a></div>
-    <input id="q" class="search" placeholder="Buscar key, cliente, nota, vendedor, UDID o UID FF…"><div class="tabs">${tabs}</div>${bulk}${items}${list.length > 500 ? `<p class="mut small">Mostrando 500 de ${list.length}. Usa el buscador.</p>` : ''}`;
+    <input id="q" class="search" placeholder="Buscar key, cliente, nota, vendedor o UDID…"><div class="tabs">${tabs}</div>${bulk}${items}${list.length > 500 ? `<p class="mut small">Mostrando 500 de ${list.length}. Usa el buscador.</p>` : ''}`;
   return page(env, me, '/keys', me.admin ? 'Keys' : 'Mis keys', body, flashOf(url));
 }
 
 const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 async function doCsv(env, me, url) {
   const { f, ctx, list } = await keyRows(env, me, url);
-  const head = ['key', 'estado', 'plan', 'duracion', 'restante', 'restante_segundos', 'creada', 'activada', 'vence', 'udid', 'uid_ff', 'juego', 'modelo', 'usos', 'vendedor', 'precio', 'prueba', 'nota'];
-  const rows = list.map(({ key, r, s, rem }) => { const e = expiresAt(r, ctx); return [key, STATE_LABEL[s], planLabel(durSec(r)), durSec(r) ? fmtDur(durSec(r)) : 'permanente', fmtDur(rem), rem ?? '', fmtDate(r.created), fmtDate(r.activated), s === 'paused' ? 'congelada' : fmtDate(e), r.udid || '', r.uidff || '', ENV_LABEL[r.device?.env] || '', r.device?.model || '', r.uses || 0, r.vendor || '', r.price || 0, r.trial ? 'si' : 'no', r.note || '']; });
+  const head = ['key', 'estado', 'plan', 'duracion', 'restante', 'restante_segundos', 'creada', 'activada', 'vence', 'udid', 'juego', 'modelo', 'usos', 'vendedor', 'precio', 'prueba', 'nota'];
+  const rows = list.map(({ key, r, s, rem }) => { const e = expiresAt(r, ctx); return [key, STATE_LABEL[s], planLabel(durSec(r)), durSec(r) ? fmtDur(durSec(r)) : 'permanente', fmtDur(rem), rem ?? '', fmtDate(r.created), fmtDate(r.activated), s === 'paused' ? 'congelada' : fmtDate(e), r.udid || '', ENV_LABEL[r.device?.env] || '', r.device?.model || '', r.uses || 0, r.vendor || '', r.price || 0, r.trial ? 'si' : 'no', r.note || '']; });
   const csv = '﻿' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
   return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="nyxel-keys-${f}-${new Date(ctx.t).toISOString().slice(0, 10)}.csv"`, 'cache-control': 'no-store' } });
 }
@@ -687,7 +683,7 @@ async function viewKey(env, me, url) {
   const kv = (l, v, c = '') => `<div class="${c}"><span class="mut small">${l}</span><b>${v}</b></div>`;
   const info = `<div class="kv">${kv('Estado', `<span class="chip c-${s}">${STATE_LABEL[s]}${s === 'paused' && !r.paused ? ' · VENDEDOR' : ''}</span>`)}${kv('Plan', planLabel(d))}${kv('Duración total', d ? fmtDur(d) : 'Permanente')}${kv(r.activated ? 'Restante' : 'Sin empezar', fmtDur(rem))}
     ${kv('Creada', fmtDate(r.created))}${kv('Activada', fmtDate(r.activated))}${kv('Vence', s === 'paused' ? 'congelada' : fmtDate(exp))}${kv('Tiempo congelado (pausas)', frozen ? fmtDur(frozen) : '—')}
-    ${kv('UDID', r.udid ? `<span class="mono small">${esc(r.udid)}</span>${u ? ` <span class="chip c-${u.status}">${STATE_LABEL[u.status]}</span>` : ''}` : r.hwid ? 'Dispositivo anterior' : '—', 'wide2')}${kv('UID FF', r.uidff ? `<span class="mono">${esc(r.uidff)}</span>` : '—')}${kv('Juego', esc(ENV_LABEL[r.device?.env] || '—'))}${kv('HWID', r.device?.hwid ? `<span class="mono small">${esc(r.device.hwid)}</span>` : '—', 'wide2')}${kv('iPhone', esc([r.device?.model, r.device?.ios && 'iOS ' + r.device.ios].filter(Boolean).join(' · ') || '—'))}${kv('Usos', r.uses || 0)}${kv('Último uso', fmtDate(r.lastSeen))}
+    ${kv('UDID', r.udid ? `<span class="mono small">${esc(r.udid)}</span>${u ? ` <span class="chip c-${u.status}">${STATE_LABEL[u.status]}</span>` : ''}` : r.hwid ? 'Dispositivo anterior' : '—', 'wide2')}${kv('Juego', esc(ENV_LABEL[r.device?.env] || '—'))}${kv('HWID', r.device?.hwid ? `<span class="mono small">${esc(r.device.hwid)}</span>` : '—', 'wide2')}${kv('iPhone', esc([r.device?.model, r.device?.ios && 'iOS ' + r.device.ios].filter(Boolean).join(' · ') || '—'))}${kv('Usos', r.uses || 0)}${kv('Último uso', fmtDate(r.lastSeen))}
     ${kv('Cliente', esc(r.client || '—'))}${kv('Vendedor', esc(r.vendor || '—'))}${kv('Creada por', esc(r.soldBy || '—'))}${kv('Precio', money(r.price))}${kv('Prueba', r.trial ? 'Sí' : 'No')}</div>`;
   const shared = r.shared ? `<div class="warnbox"><b>⚠ Intentaron usar esta key en otro iPhone</b><div class="meta"><span>Veces <b>${r.shared.n}</b></span><span>Último intento <b>${fmtDate(r.shared.t)}</b></span><span>Desde <b class="mono">${esc(r.shared.u)}</b></span></div>
     <div class="acts">${postBtn('/keys/act', { key, a: 'clear_shared', ret }, 'Quitar aviso', 'ghost')}${me.admin ? postBtn('/udids/act', { udid: r.shared.u, a: 'block', f: 'blocked' }, 'Bloquear ese iPhone', 'bad', 'Ese iPhone ya no podrá entrar con ninguna key. ¿Continuar?') : ''}</div></div>` : '';
@@ -703,7 +699,6 @@ async function viewKey(env, me, url) {
   const edit = `<form method="post" action="/keys/edit" class="card glass"><h2>Editar</h2>${hidden({ key })}
     <div class="row"><div><label>Cliente</label><input name="client" maxlength="80" value="${esc(r.client)}"></div><div><label>Nota</label><input name="note" maxlength="80" value="${esc(r.note)}"></div><div><label>Precio</label><input name="price" type="number" step="any" min="0" value="${r.price || ''}"></div>
     ${me.admin ? `<div><label>Vendedor</label><input name="vendor" maxlength="40" list="vlist" value="${esc(r.vendor)}"><datalist id="vlist">${Object.keys(ctx.vendors).map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>` : ''}</div>
-    ${me.admin ? `<div class="row"><div><label>UID FF (vacío = se registra solo)</label><input name="uidff" inputmode="numeric" class="mono" maxlength="15" value="${esc(r.uidff)}"></div></div>` : ''}
     ${me.admin ? `<div class="row"><div><label>Duración total</label><input name="amount" type="number" step="any" min="0" max="3650" value="${amt}"></div><div><label>Unidad</label><select name="unit">${sel('days', 'Días')}${sel('hours', 'Horas')}${sel('perm', 'Permanente')}</select></div></div>
     <p class="mut small">La duración total cuenta desde que se activó. Para sumar o quitar tiempo rápido usa <b>+ Tiempo</b>.</p>` : ''}
     <label class="chk"><input type="checkbox" name="trial" value="1" ${r.trial ? 'checked' : ''}> Es de prueba</label><button class="btn">Guardar cambios</button></form>`;
@@ -727,9 +722,6 @@ async function doKeysEdit(req, env, me) {
   const price = Math.max(0, +g('price') || 0); if (price !== (r.price || 0)) { r.price = price; ch.push(`precio ${money(price)}`); }
   const trial = g('trial') === '1'; if (trial !== !!r.trial) { r.trial = trial; ch.push(trial ? 'marcada de prueba' : 'ya no es de prueba'); }
   if (me.admin) {
-    const uidff = g('uidff').replace(/\s/g, '');
-    if (uidff && !RE_UID.test(uidff)) return back(ret, 'El UID FF son solo números (5 a 15)', 1);
-    if (uidff !== (r.uidff || '')) { if (uidff) r.uidff = uidff; else delete r.uidff; ch.push(`UID FF ${uidff || 'borrado'}`); }
     const unit = g('unit'), amount = parseFloat(g('amount'));
     if (unit !== 'perm' && !(amount > 0)) return back(ret, 'Pon la duración (mayor que 0) o elige Permanente', 1);
     const secs = unit === 'perm' ? 0 : Math.round(Math.min(3650, amount) * (unit === 'hours' ? 3600 : 86400));
@@ -850,8 +842,6 @@ async function viewSistema(env, me, url) {
     <h3>Versión de Nyxel</h3><p class="mut small">Si pones un <b>build mínimo</b>, quien tenga una IPA más vieja no entra y la app le dice que actualice con tu link. Déjalo en 0 para no exigir nada.</p>
     <div class="row"><div><label>Build mínimo</label><input name="minBuild" type="number" min="0" step="1" value="${c.app?.minBuild || 0}"></div><div><label>Última versión (texto)</label><input name="latest" maxlength="20" placeholder="2.0.1" value="${esc(c.app?.latest)}"></div></div>
     <div class="row"><div><label>Link para actualizar</label><input name="url" maxlength="300" placeholder="https://…" value="${esc(c.app?.url)}"></div><div><label>Mensaje</label><input name="msg" maxlength="160" placeholder="Hay una nueva versión, descárgala aquí." value="${esc(c.app?.msg)}"></div></div>
-    <h3>UID de Free Fire</h3><label class="chk"><input type="checkbox" name="lockUid" value="1" ${c.lockUid ? 'checked' : ''}> Una key solo funciona con el primer UID FF que se registre</label>
-    <p class="mut small">Apagado: se guarda el UID que use el cliente (y el historial si lo cambia). Encendido: si meten otro UID, la app dice que la key ya está registrada con otro. Para cambiarlo, edita la key o dale <b>Liberar dispositivo</b>.</p>
     <button class="btn">Guardar</button></form>
   <div class="card glass"><h2>Planes rápidos</h2><p class="mut small">Salen como botones al crear keys para no escribir duración y precio cada vez. Los vendedores también los ven (menos los permanentes).</p>
     ${(c.plans || []).map((pl, i) => `<div class="meta"><b>${esc(pl.name)}</b><span>${pl.secs ? fmtDur(pl.secs) : 'Permanente'}</span><span>${money(pl.price)}</span>${postBtn('/sistema/planes', { a: 'del', i }, 'Quitar', 'bad')}</div>`).join('') || '<p class="mut small">Sin planes todavía.</p>'}
@@ -993,7 +983,7 @@ const safeRet = s => /^\/keys(\/ver)?(\?[A-Za-z0-9=&%._~!'()*-]*)?$/.test(s) ? s
 function applyKeyAction(rec, a, me, t, o, ctx) {
   if (a === 'pause') { if (rec.paused) return { err: 'ya estaba pausada' }; setKeyPaused(rec, true, t); return 'pausada: su tiempo está congelado'; }
   if (a === 'resume') { if (!rec.paused) return { err: 'no estaba pausada' }; setKeyPaused(rec, false, t); return 'reanudada'; }
-  if (a === 'reset') { if (!rec.udid && !rec.hwid) return { err: 'no tenía dispositivo' }; rec.udid = ''; rec.hwid = ''; if (rec.device) delete rec.device.hwid; delete rec.shared; delete rec.uidff; return 'liberada: se puede usar en otro iPhone y con otro UID FF'; }
+  if (a === 'reset') { if (!rec.udid && !rec.hwid) return { err: 'no tenía dispositivo' }; rec.udid = ''; rec.hwid = ''; if (rec.device) delete rec.device.hwid; delete rec.shared; return 'liberada: se puede usar en otro iPhone'; }
   if (a === 'clear_shared') { if (!rec.shared) return { err: 'no tenía aviso' }; delete rec.shared; return 'aviso de otro iPhone quitado'; }
   if (a === 'add' && me.admin) {
     const days = o.days;
@@ -1202,10 +1192,10 @@ async function doJuego(req, env) {
   if (url && !/^https:\/\/[^\s"'<>]+$/.test(url)) return back('/sistema', 'El link para actualizar debe empezar con https://', 1);
   c.game = { ob: clip(g('ob'), 12), version: clip(g('version'), 20), appVersion: clip(g('appVersion'), 20), status: GAME_ST[g('status')] ? g('status') : 'online' };
   c.app = { minBuild: Math.max(0, parseInt(g('minBuild'), 10) || 0), latest: clip(g('latest'), 20), url: clip(url, 300), msg: clip(g('msg'), 160) };
-  c.lockUid = g('lockUid') === '1';
+  delete c.lockUid;
   if (c.app.minBuild && !c.app.url) return back('/sistema', 'Si pones build mínimo, pon también el link para actualizar', 1);
   await putCfg(env, c);
-  await ev(env, 'admin', `Juego/app: ${c.game.ob || '—'} ${GAME_ST[c.game.status]} · build mínimo ${c.app.minBuild} · UID FF ${c.lockUid ? 'amarrado' : 'libre'}`);
+  await ev(env, 'admin', `Juego/app: ${c.game.ob || '—'} ${GAME_ST[c.game.status]} · build mínimo ${c.app.minBuild}`);
   return back('/sistema', 'Guardado');
 }
 async function doPlanes(req, env) {
