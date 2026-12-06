@@ -235,14 +235,12 @@ async function apiLogin(req, env, ctxw) {
     u = { status: 'pending', created: t, lastSeen: t, key, ...info };
     await putUdid(env, udid, u);
     await ev(env, 'udid_nuevo', `${udid} · ${key} · ${info.model}`);
-    return fail('UDID_PENDING', 'Tu dispositivo está pendiente de aprobación', 403, { udid_status: 'pending' });
-  }
-  if (u.status !== 'approved') {
+  } else if (u.status === 'rejected') {
+    return fail('UDID_REJECTED', 'Tu dispositivo no fue aprobado', 403, { udid_status: 'rejected' });
+  } else if (u.status !== 'approved') {
     if (t - (u.lastSeen || 0) > HOUR || u.key !== key) { u.lastSeen = t; u.key = key; Object.assign(u, info); await putUdid(env, udid, u); }
-    return u.status === 'rejected'
-      ? fail('UDID_REJECTED', 'Tu dispositivo no fue aprobado', 403, { udid_status: 'rejected' })
-      : fail('UDID_PENDING', 'Tu dispositivo está pendiente de aprobación', 403, { udid_status: 'pending' });
   }
+  const udidApproved = u.status === 'approved';
 
   const genv = normEnv(b.game_env), envChange = !!genv && genv !== rec.device?.env;
   if (envChange) rec.device = { ...(rec.device || {}), env: genv };
@@ -262,11 +260,11 @@ async function apiLogin(req, env, ctxw) {
   const d = durSec(rec), exp = expiresAt(rec, ctx);
   const [files, modes] = await Promise.all([fileClientList(env), getModes(env)]);
   return json({
-    success: true, message: 'ok',
+    success: true, message: udidApproved ? 'ok' : 'Dispositivo pendiente de aprobación',
     data: {
       key_masked: mask(key), plan: planLabel(d), trial: !!rec.trial,
       activated_at: rec.activated, duration_seconds: d || null, expires_at: exp,
-      remaining_seconds: remainingSec(rec, ctx), udid_status: 'approved', server_time: t,
+      remaining_seconds: remainingSec(rec, ctx), udid_status: u.status, server_time: t,
       notice: noticeOf(cfg), whatsapp: cfg.whatsapp || '',
       game_env: rec.device?.env || null, game: gameOf(cfg), app: appOf(cfg),
       files, modes: modesForClient(modes)
@@ -299,7 +297,7 @@ async function apiFile(req, env, id) {
   if (!RE_KEY.test(key) || !RE_UDID.test(udid)) return fail('UNAUTHORIZED', 'No autorizado', 401);
   if (!await hit(env, 'file:' + key, 120, 60)) return fail('RATE_LIMIT', 'Demasiadas descargas; intenta de nuevo en un momento.', 429);
   const rec = await getJSON(env, KP + key), u = await getJSON(env, UP + udid);
-  if (!rec || !u || u.status !== 'approved' || rec.udid !== udid) return fail('UNAUTHORIZED', 'Key o dispositivo no autorizado', 401);
+  if (!rec || !u || u.status === 'blocked' || u.status === 'rejected') return fail('UNAUTHORIZED', 'Key o dispositivo no autorizado', 401);
   const cfg = await getCfg(env);
   if (cfg.maintenance.on) return fail('MAINTENANCE', cfg.maintenance.msg || 'Servidor en mantenimiento', 503);
   if (cfg.pauseAll.on) return fail('KEY_PAUSED', 'Las keys están pausadas', 403);
