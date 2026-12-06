@@ -538,13 +538,17 @@ class InjectorService {
 
         var mcmErr: String?
         let container: String
-        if let mcmContainer = Self.getContainerPathWithTimeout(bundleID: bundleID, timeout: 25, error: &mcmErr) {
+        if requiresPairingTransportOnCurrentDevice() {
+            if NixelAirLiftFileChannel.isAvailable {
+                container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
+                sendErrorNotification("OK", "Canal AirLift activo")
+            } else {
+                sendErrorNotification("Error", "AirLift no disponible")
+                return InjectorResult(success: false, message: "No hay canal AirLift disponible. Verifica la conexión.")
+            }
+        } else if let mcmContainer = Self.getContainerPathWithTimeout(bundleID: bundleID, timeout: 10, error: &mcmErr) {
             container = mcmContainer
             sendErrorNotification("OK", "Acceso al juego establecido")
-        } else if requiresPairingTransportOnCurrentDevice() && NixelAirLiftFileChannel.isAvailable {
-            container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
-            NyxelActivityLog.record("Usando canal alternativo de acceso")
-            sendErrorNotification("OK", "Canal alternativo activo")
         } else {
             let diag = DavizinMCMLastDiagnostic() ?? "sin diagnóstico"
             NyxelActivityLog.record("MCM falló: \(mcmErr ?? "nil") | diag: \(diag)")
@@ -702,11 +706,16 @@ class InjectorService {
 
         var mcmErr: NSString?
         let container: String
-        if let mcmContainer = DavizinGetContainerPath(bundleID, &mcmErr) {
+        if requiresPairingTransportOnCurrentDevice() {
+            if NixelAirLiftFileChannel.isAvailable {
+                container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
+                NyxelActivityLog.record("uninject: AirLift directo")
+            } else {
+                return InjectorResult(success: false,
+                    message: "No hay canal AirLift disponible. Verifica la conexión.")
+            }
+        } else if let mcmContainer = DavizinGetContainerPath(bundleID, &mcmErr) {
             container = mcmContainer
-        } else if requiresPairingTransportOnCurrentDevice() && NixelAirLiftFileChannel.isAvailable {
-            container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
-            NyxelActivityLog.record("uninject: acceso alternativo activado")
         } else {
             return InjectorResult(success: false,
                 message: "No se pudo acceder al juego. Verifica que esté instalado.")
