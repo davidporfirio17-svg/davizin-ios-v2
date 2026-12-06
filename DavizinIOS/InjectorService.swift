@@ -856,21 +856,28 @@ class InjectorService {
 			NyxelActivityLog.record("DIAG container from cache: \(cached)")
 			return cached
 		}
-		let fm = FileManager.default
 		let appDataRoot = "/var/mobile/Containers/Data/Application"
-		guard fm.fileExists(atPath: appDataRoot) else { return nil }
-		guard let containers = try? fm.contentsOfDirectory(atPath: appDataRoot) else { return nil }
+		let rootHandle = DavizinGrantContainerAccess(appDataRoot)
+		defer { DavizinReleaseContainerGrant(rootHandle) }
+		guard let containers = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot) else {
+			NyxelActivityLog.record("DIAG Discovery: no se pudo enumerar \(appDataRoot) handle=\(rootHandle)")
+			return nil
+		}
 		for containerDir in containers {
-			let metadataPath = "\(appDataRoot)/\(containerDir)/.com.apple.mobile_container_manager.metadata.plist"
+			let containerPath = "\(appDataRoot)/\(containerDir)"
+			let containerHandle = DavizinGrantContainerAccess(containerPath)
+			let metadataPath = "\(containerPath)/.com.apple.mobile_container_manager.metadata.plist"
 			if let metadata = NSDictionary(contentsOfFile: metadataPath),
 			   let bid = metadata["MCMMetadataIdentifier"] as? String,
 			   bid == bundleID {
-				let path = "\(appDataRoot)/\(containerDir)"
-				containerCache[bundleID] = path
-				NyxelActivityLog.record("DIAG container via Discovery (fast): \(path)")
-				return path
+				DavizinReleaseContainerGrant(containerHandle)
+				containerCache[bundleID] = containerPath
+				NyxelActivityLog.record("DIAG container via Discovery (fast): \(containerPath)")
+				return containerPath
 			}
+			DavizinReleaseContainerGrant(containerHandle)
 		}
+		NyxelActivityLog.record("DIAG Discovery: bundleID \(bundleID) no encontrado en \(containers.count) containers")
 		return nil
 	}
 

@@ -541,6 +541,7 @@ private struct NyxelManualButtons: View {
                 NyxelV2Bridge.shared.clean { success, message in
                     if success {
                         NyxelLogStore.shared.append(.info, "LIMPIAR · OK: \(message)")
+                        SoundService.shared.playDeactivationVoice()
                         NyxelNotify.deactivated()
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
                     } else {
@@ -1433,6 +1434,7 @@ private struct NyxelShortcutsCard: View {
                     NyxelV2Bridge.shared.clean { success, message in
                         if success {
                             NyxelLogStore.shared.append(.info, "LIMPIAR · OK: \(message)")
+                            SoundService.shared.playDeactivationVoice()
                             NyxelNotify.deactivated()
                         } else {
                             NyxelLogStore.shared.append(.error, "LIMPIAR · FAIL: \(message)")
