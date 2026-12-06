@@ -1505,7 +1505,6 @@ async function getModes(env) {
 async function putModes(env, modes) {
   await putJSON(env, MODES_KEY, modes);
 }
-const MODE_LABELS = {head:'Cabeza',drag:'Drag · Cabeza',cuello:'Cuello',pecho:'Pecho'};
 function modesForClient(modes, files) {
   const fileZones = new Set();
   for (const f of (files || [])) {
@@ -1514,7 +1513,7 @@ function modesForClient(modes, files) {
   }
   const hasFiles = fileZones.size > 0;
   return modes.filter(m => m.enabled !== false && (!hasFiles || fileZones.has(m.id))).map(m => ({
-    id: m.id, label: MODE_LABELS[m.id] || m.label || m.id, enabled: m.enabled !== false,
+    id: m.id, label: m.label || m.id, enabled: m.enabled !== false,
     noticeTitle: m.noticeTitle || '', noticeBody: m.noticeBody || '',
     noticeLevel: m.noticeLevel || 'yellow', noticeEnabled: !!m.noticeEnabled,
     accessTier: m.accessTier || 'basic',
