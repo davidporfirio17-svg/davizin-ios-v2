@@ -1,8 +1,13 @@
 import UIKit
+import SwiftUI
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private var bridge: DavizinBridge?
+
+    private var useNyxelV2: Bool {
+        UserDefaults.standard.bool(forKey: "nyxel_use_v2_ui")
+    }
 
     func scene(
         _ scene: UIScene,
@@ -20,7 +25,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         let window = UIWindow(windowScene: windowScene)
 
-        // 1. Splash de marca (anillo dibujandose) — se muestra siempre al abrir.
         let splash = SplashViewController()
         splash.modalPresentationStyle = .fullScreen
         splash.onFinished = { [weak self] in
@@ -32,11 +36,28 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
     }
 
-    /// 2. Flujo principal real: login -> entorno -> mapa de mision -> operacion.
     private func showMainApp(in window: UIWindow) {
         let compatStatus = NyxelSupportPolicy.status.label
         nyxelLog("Scene loading: Compatibility status = \(compatStatus)", level: "INFO")
 
+        if useNyxelV2 {
+            showNyxelV2(in: window)
+        } else {
+            showClassicUI(in: window)
+        }
+    }
+
+    private func showNyxelV2(in window: UIWindow) {
+        nyxelLog("Scene: loading NyxelV2 UI (SwiftUI)", level: "INFO")
+        let nyxelV2 = UIHostingController(rootView: NyxelApp())
+        nyxelV2.modalPresentationStyle = .fullScreen
+
+        UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
+            window.rootViewController = nyxelV2
+        }
+    }
+
+    private func showClassicUI(in window: UIWindow) {
         let rootViewController = ViewController()
         rootViewController.modalPresentationStyle = .fullScreen
 
@@ -56,7 +77,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         NyxelAutoInjectCoordinator.shared.setPending(action)
         NyxelActivityLog.record("URL scheme recibido: \(url.absoluteString)")
 
-        if let bridge, let vc = window?.rootViewController as? ViewController,
+        if useNyxelV2 {
+            let v2bridge = NyxelV2Bridge.shared
+            if v2bridge.isLoggedIn {
+                v2bridge.inject { _, _ in }
+            }
+        } else if let bridge, let vc = window?.rootViewController as? ViewController,
            !bridge.currentKey.isEmpty {
             vc.showOperationScreen()
             NyxelAutoInjectCoordinator.shared.executeAfterLogin(bridge: bridge, viewController: vc)
