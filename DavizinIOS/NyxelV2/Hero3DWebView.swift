@@ -20,6 +20,7 @@ import UIKit
 //   Altura fija 540, maxWidth:.infinity, esquinas 24.
 
 struct Hero3DWebView: UIViewRepresentable {
+    @ObservedObject private var bridge = NyxelV2Bridge.shared
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -64,14 +65,23 @@ struct Hero3DWebView: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) { }
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.refreshModes(in: uiView, version: bridge.modesVersion)
+    }
 
     // MARK: - Coordinator
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         weak var webView: WKWebView?
+        private var lastModesVersion: Int = -1
 
         private static let allowedModels: Set<String> = ["rouk", "sakura", "hiphop"]
+
+        func refreshModes(in webView: WKWebView, version: Int) {
+            guard version != lastModesVersion else { return }
+            lastModesVersion = version
+            populateModes(in: webView)
+        }
 
         // MARK: - WKNavigationDelegate
 
@@ -79,7 +89,7 @@ struct Hero3DWebView: UIViewRepresentable {
             populateModes(in: webView)
         }
 
-        private func populateModes(in webView: WKWebView) {
+        func populateModes(in webView: WKWebView) {
             let game = NyxelV2Bridge.shared.selectedGame
             let modes = DavizinModeCatalog.enabledModes(for: game)
             let payload: [[String: Any]] = modes.map { ["id": $0.id, "label": $0.label, "enabled": $0.enabled] }

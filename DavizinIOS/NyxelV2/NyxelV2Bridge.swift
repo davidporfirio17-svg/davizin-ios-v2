@@ -14,6 +14,7 @@ final class NyxelV2Bridge: ObservableObject {
     @Published var selectedMode: DavizinMode?
     @Published var operationState: NyxelV2OperationState = .idle
     @Published var isInjected: Bool = false
+    @Published var modesVersion: Int = 0
 
     private var countdownTimer: Timer?
     private var operationInFlight = false
@@ -59,6 +60,7 @@ final class NyxelV2Bridge: ObservableObject {
                     if fileCount == 0 {
                         NyxelLogStore.shared.append(.warn, "Worker no envió archivos — verifica el catálogo")
                     }
+                    self.modesVersion += 1
                     completion(true, nil)
                 } else {
                     let errMsg: String
@@ -277,6 +279,8 @@ final class NyxelV2Bridge: ObservableObject {
     func setGame(_ game: DavizinGame) {
         selectedGame = game
         UserDefaults.standard.set(game.rawValue, forKey: "dz_last_game")
+        selectedMode = nil
+        modesVersion += 1
     }
 
     func setMode(_ mode: DavizinMode) {
