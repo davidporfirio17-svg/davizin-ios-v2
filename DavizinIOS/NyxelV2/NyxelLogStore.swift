@@ -150,5 +150,5 @@ enum NyxelGameEnv: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var short: String { self == .ffMax ? "FF · MAX" : "FF · NORMAL" }
     var label: String { self == .ffMax ? "Free Fire Max" : "Free Fire" }
-    var scheme: String { self == .ffMax ? "freefiremax://" : "freefire://" }
+    var scheme: String { self == .ffMax ? "freefiremax://" : "freefireth://" }
 }
