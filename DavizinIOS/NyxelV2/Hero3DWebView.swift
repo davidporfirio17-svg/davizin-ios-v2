@@ -140,12 +140,39 @@ struct Hero3DWebView: UIViewRepresentable {
                 let style = (body["s"] as? String) ?? "light"
                 playHaptic(style: style)
 
-            case "fetchAsset", "fetchPortraitProfile", "fetchOutfitTexture", "inject":
-                // Aún no hay backend / inyección: silencio controlado para no colgar al HTML.
+            case "inject":
+                let modeId = (body["id"] as? String) ?? ""
+                handleInject(modeId: modeId)
+
+            case "fetchAsset", "fetchPortraitProfile", "fetchOutfitTexture":
                 print("[nyxel] no-op: \(t)")
 
             default:
                 break
+            }
+        }
+
+        private func handleInject(modeId: String) {
+            let bridge = NyxelV2Bridge.shared
+            if !modeId.isEmpty, let mode = DavizinModeCatalog.mode(id: modeId) {
+                bridge.selectedMode = mode
+            }
+            guard bridge.selectedMode != nil else {
+                NyxelActivityLog.record("inject: sin modo seleccionado")
+                sendResult(success: false, msg: "Sin modo seleccionado")
+                return
+            }
+            NyxelActivityLog.record("inject: iniciando modo=\(bridge.selectedMode?.id ?? "?")")
+            bridge.inject { [weak self] success, msg in
+                self?.sendResult(success: success, msg: msg)
+            }
+        }
+
+        private func sendResult(success: Bool, msg: String) {
+            let escaped = msg.replacingOccurrences(of: "'", with: "\\'")
+            let js = "window.NYXEL_onInjectResult && window.NYXEL_onInjectResult(\(success ? "true" : "false"), '\(escaped)');"
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(js, completionHandler: nil)
             }
         }
 

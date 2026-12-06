@@ -32,7 +32,9 @@ final class NyxelV2Bridge: ObservableObject {
 
     func login(key: String, completion: @escaping (Bool, String?) -> Void) {
         let upperKey = key.uppercased()
-        NyxelActivityLog.record("V2Bridge: login iniciado — build=\(KeyValidator.getAppBuild())")
+        let v = NyxelDeviceInfo.versionTuple
+        let method = NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild) ? "AirLift" : "MCM"
+        NyxelActivityLog.record("V2Bridge: login iniciado — build=\(KeyValidator.getAppBuild()) iOS=\(NyxelDeviceInfo.osVersion) device=\(NyxelDeviceInfo.displayMachineName) método=\(method)")
 
         KeyValidator.validate(key: upperKey) { [weak self] success, message, remaining, _ in
             DispatchQueue.main.async {
@@ -49,7 +51,9 @@ final class NyxelV2Bridge: ObservableObject {
                     )
 
                     self.startCountdown()
-                    NyxelActivityLog.record("V2Bridge: key validada OK")
+                    let modeCount = DavizinModeCatalog.enabledModes(for: self.selectedGame).count
+                    let fileCount = KeyValidator.cachedFiles.count
+                    NyxelActivityLog.record("V2Bridge: sesión activa — \(remaining)s restantes, \(modeCount) modos, \(fileCount) archivos")
                     completion(true, nil)
                 } else {
                     if KeyValidator.lastValidationWasVersionUnavailable {
@@ -162,7 +166,9 @@ final class NyxelV2Bridge: ObservableObject {
             let key = self.sessionKey
             let hwid = self.sessionHWID
 
-            NyxelActivityLog.record("V2Bridge: inyeccion iniciada game=\(game.rawValue) mode=\(mode.id)")
+            let v = NyxelDeviceInfo.versionTuple
+            let method = NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild) ? "AirLift" : "MCM"
+            NyxelActivityLog.record("V2Bridge: inyeccion iniciada game=\(game.rawValue) mode=\(mode.id) iOS=\(NyxelDeviceInfo.osVersion) método=\(method)")
 
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let result = InjectorService.inject(game: game, mode: mode, key: key, hwid: hwid)
@@ -174,8 +180,10 @@ final class NyxelV2Bridge: ObservableObject {
                         self.isInjected = true
                         NyxelInjectCounter.shared.bump()
                         NyxelCleanupFlow.markInjectionSucceeded(for: game)
+                        NyxelActivityLog.record("V2Bridge: inyeccion completada OK — \(mode.id) vía \(method)")
                     } else {
                         self.operationState = .failed(result.message)
+                        NyxelActivityLog.record("V2Bridge: inyeccion falló — \(result.message)")
                     }
                     completion(result.success, result.message)
                 }

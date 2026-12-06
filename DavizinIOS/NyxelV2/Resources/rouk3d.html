@@ -736,6 +736,7 @@
     {n:'Chest Shot',d:'Mira al pecho',zone:'pecho'}
   ];
 
+  var CHIP_LABEL={head:'Cabeza',drag:'Drag · Cabeza',cuello:'Cuello',pecho:'Pecho'};
   window._nyxelShowChips=function(modes){
     Object.keys(CHIP_MAP).forEach(function(z){
       var el=document.getElementById(CHIP_MAP[z]);
@@ -751,8 +752,7 @@
       if(!chipId)return;
       var el=document.getElementById(chipId);
       if(!el)return;
-      var lbl=m.label||m.name||zone;
-      el.childNodes[1].textContent=lbl;
+      el.childNodes[1].textContent=CHIP_LABEL[zone]||zone;
       el.style.display='';
     });
   };
@@ -1213,9 +1213,11 @@
   window.NYXEL_setModes=function(json){
     var arr;try{arr=(typeof json==='string')?JSON.parse(json):json;}catch(e){return;}
     if(!arr)return;
+    var MLABEL={head:'Cabeza',drag:'Drag · Cabeza',cuello:'Cuello',pecho:'Pecho'};
     var items=arr.map(function(m){
-      var name=m.label||m.name||m.id;
-      return{id:m.id,name:name,sub:m.sub||'',zone:m.id||detectZone(name)};
+      var zone=m.id||detectZone(m.label||m.name||'');
+      var name=MLABEL[zone]||m.label||m.name||m.id;
+      return{id:m.id,name:name,sub:m.sub||'',zone:zone};
     });
     renderOptions(items);
     if(window._nyxelShowChips) window._nyxelShowChips(arr);

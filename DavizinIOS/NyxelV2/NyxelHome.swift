@@ -1187,6 +1187,22 @@ private struct NyxelEstadoView: View {
         .onDisappear { timer?.invalidate() }
     }
 
+    private var injectionMethodLabel: String {
+        let v = NyxelDeviceInfo.versionTuple
+        if NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild) {
+            return "AirLift (túnel pairing)"
+        }
+        return "MCM Container (directo)"
+    }
+
+    private var supportStatusLabel: String {
+        NyxelSupportPolicy.isCurrentSystemSupported ? "Soportado" : "No soportado"
+    }
+
+    private var supportStatusColor: Color {
+        NyxelSupportPolicy.isCurrentSystemSupported ? NyxelPalette.success : Color.red
+    }
+
     private var infoCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -1200,11 +1216,20 @@ private struct NyxelEstadoView: View {
             }
             estadoRow("Key", value: KeyValidator.currentSessionToken ?? "—")
             estadoRow("Plan", value: "Activa")
-            estadoRow("Dispositivo", value: KeyValidator.getDeviceModel())
-            estadoRow("iOS", value: KeyValidator.getIOSVersion())
-            estadoRow("Build", value: KeyValidator.getAppBuild())
+            Divider().background(Color.white.opacity(0.1))
+            estadoRow("Dispositivo", value: NyxelDeviceInfo.deviceModel)
+            estadoRow("Modelo", value: NyxelDeviceInfo.displayMachineName)
+            estadoRow("iOS", value: NyxelDeviceInfo.osVersion)
+            estadoRow("Build iOS", value: NyxelSupportPolicy.currentBuild)
+            estadoRow("Build App", value: KeyValidator.getAppBuild())
             estadoRow("HWID", value: String(KeyValidator.getDeviceHWID().prefix(12)) + "…")
+            Divider().background(Color.white.opacity(0.1))
+            estadoRow("Compatibilidad", value: supportStatusLabel, color: supportStatusColor)
+            estadoRow("Método inyección", value: injectionMethodLabel)
+            estadoRow("Rango soportado", value: NyxelSupportPolicy.supportedRangesDescription)
+            Divider().background(Color.white.opacity(0.1))
             estadoRow("Juego", value: bridge.selectedGame == .freeFireMax ? "Free Fire MAX" : "Free Fire")
+            estadoRow("Modo seleccionado", value: bridge.selectedMode?.label ?? "—")
             estadoRow("Inyecciones hoy", value: "\(counter.today)")
             let rem = bridge.remainingSeconds
             let h = rem / 3600; let m = (rem % 3600) / 60
@@ -1307,15 +1332,33 @@ private struct NyxelEstadoView: View {
         let parts = entry.split(separator: " ", maxSplits: 2)
         let time = parts.count >= 2 ? String(parts[1].prefix(8)) : ""
         let msg = parts.count >= 3 ? String(parts[2]) : entry
-        let color: Color = msg.contains("WARN") ? NyxelPalette.warning
-            : msg.contains("ERROR") ? Color.red
-            : msg.contains("exitoso") || msg.contains("ACTIVA") || msg.contains("SUPPORTED") ? NyxelPalette.success
+        let lower = msg.lowercased()
+        let color: Color =
+            lower.contains("error") || lower.contains("falló") || lower.contains("rechazado") ? Color.red
+            : lower.contains("warn") || lower.contains("simulador") ? NyxelPalette.warning
+            : lower.contains("exitoso") || lower.contains("activa") || lower.contains("supported") || lower.contains("completado") || lower.contains("inject: ok") ? NyxelPalette.success
+            : lower.contains("inject") || lower.contains("inyect") || lower.contains("mcm") || lower.contains("airlift") ? NyxelPalette.accent
             : Color.white.opacity(0.7)
-        return HStack(alignment: .top, spacing: 6) {
+        let icon: String =
+            lower.contains("error") || lower.contains("falló") ? "xmark.circle.fill"
+            : lower.contains("warn") ? "exclamationmark.triangle.fill"
+            : lower.contains("exitoso") || lower.contains("completado") ? "checkmark.circle.fill"
+            : lower.contains("inject") || lower.contains("inyect") ? "syringe.fill"
+            : lower.contains("kv:") || lower.contains("login") ? "network"
+            : ""
+        return HStack(alignment: .top, spacing: 4) {
             Text(time)
                 .font(.system(size: 9, design: .monospaced))
                 .foregroundStyle(Color.white.opacity(0.35))
                 .frame(width: 55, alignment: .leading)
+            if !icon.isEmpty {
+                Image(systemName: icon)
+                    .font(.system(size: 8))
+                    .foregroundStyle(color)
+                    .frame(width: 12)
+            } else {
+                Color.clear.frame(width: 12, height: 1)
+            }
             Text(msg)
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(color)
@@ -1323,7 +1366,7 @@ private struct NyxelEstadoView: View {
         }
     }
 
-    private func estadoRow(_ label: String, value: String) -> some View {
+    private func estadoRow(_ label: String, value: String, color: Color = .white) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 11, weight: .medium))
@@ -1331,7 +1374,7 @@ private struct NyxelEstadoView: View {
             Spacer()
             Text(value)
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white)
+                .foregroundStyle(color)
                 .lineLimit(1)
         }
     }
