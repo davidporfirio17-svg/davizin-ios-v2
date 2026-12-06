@@ -987,11 +987,10 @@
   // el bundle). Si el mini preview ya está mostrando ese holo cuando llega,
   // se actualiza en caliente.
   window._nyxelHoloImgs=window._nyxelHoloImgs||{};
-  var _origSetHoloImage=window.NYXEL_setHoloImage;
   window.NYXEL_setHoloImage=function(holoId,dataUrl){
     window._nyxelHoloImgs[holoId]=dataUrl;
-    if(typeof _origSetHoloImage==='function'){
-      try{_origSetHoloImage(holoId,dataUrl);}catch(e){}
+    if(typeof window._nyxelUpdateHoloCards==='function'){
+      try{window._nyxelUpdateHoloCards(holoId,dataUrl);}catch(e){}
     }
     if(selectedHolo===holoId){updateHoloMini(holoId);}
   };
@@ -1019,7 +1018,7 @@
     }
   }
 
-  window.NYXEL_setHoloImage=function(holoId,dataUrl){
+  window._nyxelUpdateHoloCards=function(holoId,dataUrl){
     var cards=document.querySelectorAll('.holo-card');
     cards.forEach(function(c){
       if(c.dataset.holo===holoId){
@@ -1065,6 +1064,7 @@
     updateActLabel();
     var vw=document.getElementById('viewer');if(vw){vw.classList.remove('flash');void vw.offsetWidth;vw.classList.add('flash');}
     nhaptic('light');
+    try{var br=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.nyxel;if(br)br.postMessage({t:'selectMode',id:o.id,zone:z});}catch(e){}
     if(window.NYXEL_selectZone)window.NYXEL_selectZone(z);
   }
 
@@ -1251,8 +1251,26 @@
       if(selectedIdx>=0){var o=currentItems[selectedIdx];bridge.postMessage({t:'inject',id:o.id,name:o.name,holo:selectedHolo});}
       else if(selectedHolo){bridge.postMessage({t:'inject',id:'',name:'',holo:selectedHolo});}
     }}catch(e){}
-    setTimeout(resetHold,2600);
+    _injectTimeout=setTimeout(function(){if(done){resetHold();}},12000);
   }
+  var _injectTimeout=null;
+  window.NYXEL_onInjectResult=function(success,msg){
+    if(_injectTimeout){clearTimeout(_injectTimeout);_injectTimeout=null;}
+    if(success){
+      holdbtn.classList.remove('armed');holdbtn.classList.add('done');
+      hlabel.textContent='✓ Inyección exitosa';
+      astate.textContent=msg||'Completado';
+      holdbtn.style.borderColor='#30d158';
+      nhaptic('heavy');
+    }else{
+      holdbtn.classList.remove('armed','done');
+      hlabel.textContent='✗ Error en inyección';
+      astate.textContent=msg||'Falló';
+      holdbtn.style.borderColor='#ff453a';
+      nhaptic('medium');
+    }
+    setTimeout(function(){holdbtn.style.borderColor='';resetHold();},3500);
+  };
   holdbtn.addEventListener('pointerdown',startHold);
   holdbtn.addEventListener('pointerup',endHold);
   holdbtn.addEventListener('pointerleave',endHold);

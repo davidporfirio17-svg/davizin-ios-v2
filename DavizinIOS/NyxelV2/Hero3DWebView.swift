@@ -140,12 +140,34 @@ struct Hero3DWebView: UIViewRepresentable {
                 let style = (body["s"] as? String) ?? "light"
                 playHaptic(style: style)
 
+            case "selectMode":
+                let modeId = (body["id"] as? String) ?? ""
+                if !modeId.isEmpty, let mode = DavizinModeCatalog.mode(id: modeId) {
+                    NyxelV2Bridge.shared.selectedMode = mode
+                    NyxelActivityLog.record("WebView: modo seleccionado → \(mode.id)")
+                }
+
             case "inject":
                 let modeId = (body["id"] as? String) ?? ""
                 handleInject(modeId: modeId)
 
-            case "fetchAsset", "fetchPortraitProfile", "fetchOutfitTexture":
-                print("[nyxel] no-op: \(t)")
+            case "fetchAsset":
+                if let rid = body["requestID"] as? Int {
+                    let js = "window.NYXEL_onAsset && window.NYXEL_onAsset(\(rid), null);"
+                    DispatchQueue.main.async { [weak self] in self?.webView?.evaluateJavaScript(js, completionHandler: nil) }
+                }
+
+            case "fetchPortraitProfile":
+                if let rid = body["requestID"] as? Int {
+                    let js = "window.NYXEL_onPortraitProfile && window.NYXEL_onPortraitProfile(\(rid), null);"
+                    DispatchQueue.main.async { [weak self] in self?.webView?.evaluateJavaScript(js, completionHandler: nil) }
+                }
+
+            case "fetchOutfitTexture":
+                if let rid = body["requestID"] as? Int {
+                    let js = "window.NYXEL_onOutfitTexture && window.NYXEL_onOutfitTexture(\(rid), null);"
+                    DispatchQueue.main.async { [weak self] in self?.webView?.evaluateJavaScript(js, completionHandler: nil) }
+                }
 
             default:
                 break
