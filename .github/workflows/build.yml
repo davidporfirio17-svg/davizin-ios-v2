@@ -93,10 +93,38 @@ jobs:
             puts "Added mcm_bridge.m"
           end
 
+          # Add NyxelV2 files
+          v2_group = davizin_group["NyxelV2"]
+          if v2_group.nil?
+            v2_group = davizin_group.new_group("NyxelV2", "NyxelV2")
+          end
+
+          v2_design_group = v2_group["Design"]
+          if v2_design_group.nil?
+            v2_design_group = v2_group.new_group("Design", "Design")
+          end
+
+          Dir.glob("DavizinIOS/NyxelV2/*.swift").sort.each do |file|
+            basename = File.basename(file)
+            next if v2_group.files.any? { |f| f.path == basename }
+            file_ref = v2_group.new_file(basename)
+            target.add_file_references([file_ref])
+            puts "Added NyxelV2: #{basename}"
+          end
+
+          Dir.glob("DavizinIOS/NyxelV2/Design/*.swift").sort.each do |file|
+            basename = File.basename(file)
+            next if v2_design_group.files.any? { |f| f.path == basename }
+            file_ref = v2_design_group.new_file(basename)
+            target.add_file_references([file_ref])
+            puts "Added NyxelV2/Design: #{basename}"
+          end
+
           project.save
           puts "Project saved."
         RUBY
         ls -la DavizinIOS/kexploit/ DavizinIOS/mcm_bridge.*
+        ls -la DavizinIOS/NyxelV2/*.swift DavizinIOS/NyxelV2/Design/*.swift
 
     - name: Build
       run: |
