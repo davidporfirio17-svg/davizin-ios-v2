@@ -323,8 +323,12 @@ class InjectorService {
     /// (entitlement ausente, sandbox), usa canOpenURL como fallback.
     static func isBundleAvailable(for game: DavizinGame) -> Bool {
         guard NyxelSupportPolicy.isCurrentSystemSupported else { return false }
+        let bid = bundleID(for: game)
+        if discoverContainerPath(bid) != nil {
+            return true
+        }
         var error: NSString?
-        if let container = DavizinGetContainerPath(bundleID(for: game), &error),
+        if let container = DavizinGetContainerPath(bid, &error),
            FileManager.default.fileExists(atPath: container) {
             return true
         }
@@ -505,8 +509,14 @@ class InjectorService {
     }
 
     static func checkIsInjected(bundleID: String) -> Bool {
-        var err: NSString?
-        guard let container = DavizinGetContainerPath(bundleID, &err) else { return false }
+        let container: String
+        if let discovered = discoverContainerPath(bundleID) {
+            container = discovered
+        } else {
+            var err: NSString?
+            guard let mcm = DavizinGetContainerPath(bundleID, &err) else { return false }
+            container = mcm
+        }
         return FileManager.default.fileExists(atPath: container + "/" + kBaseFolder)
     }
 
