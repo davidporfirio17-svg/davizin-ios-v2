@@ -45,7 +45,7 @@ function allPeriods(r, ctx) {
   const p = keyPeriods(r, ctx.t);
   for (const f of ctx.cfg.freezes || []) p.push([f.from, f.to ?? null]);
   const v = r.vendor && ctx.vendors[r.vendor];
-  if (v) for (const f of v.freezes || []) p.push([f.from, f.to ?? null]);
+  if (v) for (const f of v.freezes || []) p.push([Math.max(f.from, r.vendorSince || 0), f.to ?? null]);
   return p;
 }
 function expiryWith(r, periods, t) {
@@ -80,13 +80,20 @@ function keyState(r, ctx) {
   if (r.paused || vendorPaused(r, ctx)) return 'paused';
   return r.activated ? 'active' : 'unused';
 }
-function pushPause(list, t) { const l = Array.isArray(list) ? list : []; if (!l.some(isOpen)) l.push([t, null]); return l.slice(-60); }
+function pushPause(list, t) { const l = Array.isArray(list) ? list : []; if (!l.some(isOpen)) l.push([t, null]); return l.slice(-500); }
 function closePause(list, t) { const l = Array.isArray(list) ? list : []; for (const p of l) if (isOpen(p)) p[1] = t; return l; }
 function startFreeze(holder, why, t) {
-  holder.freezes = (holder.freezes || []).filter(f => f.to == null || f.to > t - 400 * DAY).slice(-200);
+  holder.freezes = (holder.freezes || []).filter(f => f.to == null || f.to > t - 3700 * DAY).slice(-500);
   if (!holder.freezes.some(f => f.why === why && f.to == null)) holder.freezes.push({ from: t, to: null, why });
 }
 function endFreeze(holder, why, t) { for (const f of holder.freezes || []) if (f.why === why && f.to == null) f.to = t; }
+
+function addHist(r, who, what, t = now()) { r.hist = [...(Array.isArray(r.hist) ? r.hist : []), [t, clip(who, 40), clip(what, 140)]].slice(-50); }
+function bakeVendor(r, ctx, t) {
+  const v = r.vendor && ctx.vendors[r.vendor];
+  r.pauses = keyPeriods(r, t);
+  if (v) for (const f of v.freezes || []) { const a = Math.max(f.from, r.vendorSince || 0), b = Math.min(f.to ?? t, t); if (b > a) r.pauses.push([a, b]); }
+}
 
 function fmtDur(sec) {
   if (sec == null) return '∞';
@@ -164,13 +171,14 @@ function makeKeyRecord(k, secs, o = {}) {
   return {
     key: k, days: Math.floor(secs / 86400), durationSeconds: secs, created: now(), activated: 0, hwid: '', udid: '', paused: false,
     note: clip(o.note, 80), vendor: clip(o.vendor, 40), device: {}, uses: 0, trial: !!o.trial, price: Math.max(0, +o.price || 0),
-    soldBy: o.soldBy || o.vendor || 'admin', keyType: 'v2', ...(o.extra || {})
+    soldBy: o.soldBy || o.vendor || 'admin', keyType: 'v2', ...(o.extra || {}),
+    hist: [[now(), clip(o.soldBy || o.vendor || 'admin', 40), `Creada · ${secs ? fmtDur(secs) : 'permanente'}`]]
   };
 }
 async function createKeys(env, count, secs, o) {
   const out = [];
   for (let i = 0; i < count; i++) {
-    let k; do { k = newKey(); } while (await env.KEYS.get(KP + k));
+    let k = o.name; if (!k) do { k = newKey(); } while (await env.KEYS.get(KP + k) || await env.KEYS.get(TP + k));
     await putJSON(env, KP + k, makeKeyRecord(k, secs, o));
     out.push(k);
   }
@@ -220,6 +228,7 @@ async function apiLogin(req, env, ctxw) {
   if (first || bind || t - (rec.lastSeen || 0) > 10 * 60e3) {
     if (first) rec.activated = t;
     if (bind) rec.udid = udid;
+    if (first || bind) addHist(rec, 'app', `${first ? 'Activada' : 'Vinculada'} en ${info.model || 'iPhone'} · ${udid.slice(0, 8)}…`, t);
     rec.uses = (rec.uses || 0) + 1;
     rec.lastSeen = t;
     rec.device = { ...(rec.device || {}), ...info };
@@ -278,6 +287,7 @@ async function apiKeys(req, env, p) {
   if (!await hit(env, 'tok:' + tok.id.slice(0, 16), 300, 600)) return fail('RATE_LIMIT', 'Demasiadas solicitudes', 429);
   const perm = tok.perms || {};
   const ctx = await loadCtx(env);
+  if (tok.vendor && !ctx.vendors[tok.vendor]?.hash) return fail('FORBIDDEN', 'La cuenta del vendedor de este token ya no existe');
   if (p === '/api/v1/keys' && req.method === 'POST') {
     if (!perm.create) return fail('FORBIDDEN', 'Este token no puede crear keys');
     let b; try { b = await req.json(); } catch { return fail('BAD_REQUEST', 'JSON inválido', 400); }
@@ -287,7 +297,6 @@ async function apiKeys(req, env, p) {
     let vend = null;
     if (tok.vendor) {
       vend = ctx.vendors[tok.vendor];
-      if (!vend) return fail('FORBIDDEN', 'El vendedor de este token ya no existe');
       if (vend.credits != null && vend.credits < count) return fail('NO_CREDITS', `Créditos insuficientes (quedan ${vend.credits})`, 402);
     }
     const keys = await createKeys(env, count, secs, { note: b.note, vendor: tok.vendor || clip(b.vendor, 40), trial: !!b.trial, price: b.price, soldBy: tok.vendor || 'api:' + tok.name });
@@ -306,6 +315,7 @@ async function apiKeys(req, env, p) {
   if (m[2] && req.method === 'POST') {
     if (!perm.pause) return fail('FORBIDDEN', 'Este token no puede pausar keys');
     setKeyPaused(r, m[2] === 'pause', ctx.t);
+    addHist(r, 'api:' + tok.name, m[2] === 'pause' ? 'Pausada' : 'Reanudada', ctx.t);
     await putJSON(env, KP + key, r);
     await ev(env, 'api', `${tok.name} ${m[2] === 'pause' ? 'pausó' : 'reanudó'} ${key}`);
     return json({ success: true, data: keyInfo(key, r, ctx) });
@@ -360,21 +370,27 @@ const udidLanding = () => html(shell('Obtener UDID', `<div class="center"><div c
 
 // ---------- Sesión ----------
 const pwHash = (env, salt, pw) => hmac(env.SESSION_SECRET, `pw:${salt}:${pw}`);
-async function makeSession(env, user) {
+async function makeSession(env, user, sv = 0) {
   const exp = now() + 12 * HOUR, u = b64url(enc.encode(user));
-  return `${exp}.${u}.${await hmac(env.SESSION_SECRET, `nx.${exp}.${u}`)}`;
+  return `${exp}.${u}.${sv}.${await hmac(env.SESSION_SECRET, `nx.${exp}.${u}.${sv}`)}`;
 }
+const sessCookie = async (env, user, sv) => cookie(await makeSession(env, user, sv), 12 * 3600);
 async function getUser(req, env) {
   const m = (req.headers.get('cookie') || '').match(/(?:^|;\s*)nx_s=([^;]+)/);
   if (!m) return null;
-  const [exp, u, sig] = m[1].split('.');
-  if (!exp || !u || !sig || +exp < now()) return null;
-  if (sig !== await hmac(env.SESSION_SECRET, `nx.${exp}.${u}`)) return null;
+  const parts = m[1].split('.');
+  if (parts.length !== 4) return null;
+  const [exp, u, sv, sig] = parts;
+  if (!exp || !u || !/^\d+$/.test(sv) || !sig || +exp < now()) return null;
+  if (sig !== await hmac(env.SESSION_SECRET, `nx.${exp}.${u}.${sv}`)) return null;
   let user; try { user = new TextDecoder().decode(Uint8Array.from(atob(u.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))); } catch { return null; }
-  if (user === 'admin') return { user, admin: true };
+  if (user === 'admin') {
+    const o = await getJSON(env, APW);
+    return String(o?.sv || 0) === sv ? { user, admin: true, sv: +sv } : null;
+  }
   const v = await getJSON(env, VP + user);
-  if (!v || !v.active || !v.hash) return null;
-  return { user, admin: false, vendor: v };
+  if (!v || !v.active || !v.hash || String(v.sv || 0) !== sv) return null;
+  return { user, admin: false, vendor: v, sv: +sv };
 }
 const cookie = (v, age) => `nx_s=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 async function checkAdminPw(env, pw) {
@@ -414,9 +430,19 @@ input,select,textarea{width:100%;background:rgba(255,255,255,.04);border:1px sol
 .newkeys{display:grid;gap:6px;margin:10px 0}.newkeys div{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mut);font-weight:600;font-size:12.5px}.tw{overflow-x:auto}
 summary{cursor:pointer}
+.pickl{display:flex;align-items:center;gap:10px;min-width:0}.pickl input{width:18px;height:18px;flex:none;accent-color:#fff}.pickl a{color:var(--txt);text-decoration:none;font-size:15.5px;font-weight:600;word-break:break-all}
+.bulk{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:12px 14px}.bulk .inline input{width:90px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:12px 14px;margin:0 0 14px}.kv .wide2{grid-column:1/-1}.kv div{display:flex;flex-direction:column;gap:2px;min-width:0}.kv b{font-weight:600;word-break:break-all}
+.chart{display:flex;align-items:flex-end;gap:4px;height:150px;padding:8px 0 0;border-bottom:1px solid var(--line)}.chart .d{flex:1;display:flex;align-items:flex-end;justify-content:center;gap:2px;height:100%;position:relative;cursor:default}.chart .d:hover{background:rgba(255,255,255,.04);border-radius:6px 6px 0 0}
+.chart i{display:block;width:42%;max-width:14px;border-radius:4px 4px 0 0;min-height:0}.chart .s1{background:#338ced}.chart .s2{background:#e76624}
+.chart .tip{display:none;position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;background:#16161c;border:1px solid var(--line);border-radius:10px;padding:6px 9px;font-size:12px;z-index:3;pointer-events:none}.chart .d:hover .tip,.chart .d:focus .tip{display:block}
+.xl{display:flex;gap:4px;font-size:11px;color:var(--mut);margin-top:4px}.xl span{flex:1;text-align:center}.leg{display:flex;gap:14px;font-size:12.5px;color:var(--mut);margin-bottom:6px}.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 `;
 const SCRIPT = `<script>document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();navigator.clipboard.writeText(b.dataset.copy).then(()=>{const t=b.textContent;b.textContent='Copiado ✓';setTimeout(()=>b.textContent=t,1200)})}));
-const s=document.querySelector('#q');if(s)s.oninput=()=>{const v=s.value.trim().toUpperCase();document.querySelectorAll('[data-q]').forEach(e=>e.style.display=e.dataset.q.includes(v)?'':'none')};
+const s=document.querySelector('#q');if(s)s.oninput=()=>{const v=s.value.trim().toUpperCase();document.querySelectorAll('[data-q]').forEach(e=>e.style.display=e.dataset.q.includes(v)?'':'none');document.querySelectorAll('.pick').forEach(c=>{if(c.closest('.item').style.display==='none')c.checked=false});cnt()};
+const pa=document.querySelector('#pickall'),pn=document.querySelector('#pickn'),cnt=()=>{if(pn)pn.textContent=document.querySelectorAll('.pick:checked').length};
+document.querySelectorAll('.pick').forEach(c=>c.addEventListener('change',cnt));
+if(pa)pa.onchange=()=>{document.querySelectorAll('.pick').forEach(c=>{c.checked=pa.checked&&c.closest('.item').style.display!=='none'});cnt()};
 document.querySelectorAll('form[data-confirm]').forEach(f=>f.addEventListener('submit',e=>{if(!confirm(f.dataset.confirm))e.preventDefault()}));</script>`;
 const shell = (title, body) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050507"><title>${esc(title)} · Nyxel</title><style>${CSS}</style></head><body>${body}</body></html>`;
 const NAV_ADMIN = [['/', 'Resumen'], ['/keys', 'Keys'], ['/udids', 'UDIDs'], ['/vendedores', 'Vendedores'], ['/ventas', 'Ventas'], ['/sistema', 'Sistema'], ['/api-tokens', 'API'], ['/papelera', 'Papelera'], ['/reportes', 'Reportes'], ['/actividad', 'Actividad'], ['/cuenta', 'Cuenta']];
@@ -459,6 +485,20 @@ async function viewResumen(env, me, url) {
     if (s === 'active' && rem != null && rem < 86400) soon++;
     if (r.lastSeen && ctx.t - r.lastSeen < DAY) today++;
   }
+  const fmtD = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+  const days = []; for (let i = 13; i >= 0; i--) days.push(fmtD(ctx.t - i * DAY));
+  const idx = Object.fromEntries(days.map((d, i) => [d, i])), cr = days.map(() => 0), ac = days.map(() => 0);
+  for (const { r } of keys) {
+    if (r.created && r.keyType === 'v2' && idx[fmtD(r.created)] != null) cr[idx[fmtD(r.created)]]++;
+    if (r.activated && idx[fmtD(r.activated)] != null) ac[idx[fmtD(r.activated)]]++;
+  }
+  const mx = Math.max(1, ...cr, ...ac), pct = n => n ? Math.max(3, Math.round(n / mx * 100)) : 0;
+  const dd = d => d.slice(8) + '/' + d.slice(5, 7);
+  const chart = `<div class="card glass"><h2>Últimos 14 días</h2><div class="leg"><span><i style="background:#338ced"></i>Creadas</span><span><i style="background:#e76624"></i>Activadas</span><span>Máx. ${mx}</span></div>
+    <div class="chart" role="img" aria-label="Keys creadas y activadas por día, últimos 14 días">${days.map((d, i) => `<div class="d" tabindex="0"><i class="s1" style="height:${pct(cr[i])}%"></i><i class="s2" style="height:${pct(ac[i])}%"></i><span class="tip"><b>${dd(d)}</b> · ${cr[i]} creadas · ${ac[i]} activadas</span></div>`).join('')}</div>
+    <div class="xl">${days.map((d, i) => `<span>${i % 2 ? '' : dd(d)}</span>`).join('')}</div>
+    <details style="margin-top:10px"><summary class="mut small">Ver como tabla</summary><div class="tw"><table><thead><tr><th>Día</th><th>Creadas</th><th>Activadas</th></tr></thead><tbody>${days.map((d, i) => `<tr><td>${dd(d)}</td><td>${cr[i]}</td><td>${ac[i]}</td></tr>`).reverse().join('')}</tbody></table></div></details>
+    <p class="mut small">Creadas cuenta solo keys nuevas de este panel (las migradas no). Activadas = primera vez que el cliente entró.</p></div>`;
   let body = `<div class="grid">${stat(c.active, 'Keys activas')}${stat(c.unused, 'Sin usar')}${stat(soon, 'Vencen en menos de 24 h')}${stat(today, 'Usadas hoy')}</div>`;
   if (me.admin) {
     const ud = await listAll(env, UP);
@@ -471,45 +511,134 @@ async function viewResumen(env, me, url) {
     <div class="card glass"><h2>Pausar todas mis keys</h2><p class="mut small">Congela el tiempo de todos tus clientes y no podrán entrar hasta que reanudes.</p>
     ${v.paused ? (v.pausedBy === 'admin' ? '<p class="mut">El administrador pausó tus keys. Solo él puede reanudarlas.</p>' : postBtn('/mis-keys', { a: 'resume' }, 'Reanudar mis keys', 'ok')) : postBtn('/mis-keys', { a: 'pause' }, 'Pausar mis keys', 'warn', '¿Pausar todas tus keys? Tus clientes no podrán entrar hasta que reanudes.')}</div>`;
   }
-  return page(env, me, '/', 'Resumen', body, flashOf(url));
+  return page(env, me, '/', 'Resumen', body + chart, flashOf(url));
 }
 
-async function viewKeys(env, me, url, created) {
-  const f = url.searchParams.get('f') || 'active';
+const KEY_TABS = [['active', 'Activas'], ['soon', 'Por vencer (48 h)'], ['unused', 'Sin usar'], ['paused', 'Pausadas'], ['expired', 'Vencidas'], ['all', 'Todas']];
+const isSoon = x => x.s === 'active' && x.rem != null && x.rem < 2 * 86400;
+const matchTab = (x, k) => k === 'all' || (k === 'soon' ? isSoon(x) : x.s === k);
+async function keyRows(env, me, url) {
+  const f = KEY_TABS.some(([k]) => k === url.searchParams.get('f')) ? url.searchParams.get('f') : 'active';
+  const vf = me.admin ? clip(url.searchParams.get('v'), 40) : '';
   const ctx = await loadCtx(env);
-  const keys = (await loadKeys(env)).filter(x => me.admin || x.r.vendor === me.user).map(x => ({ ...x, s: keyState(x.r, ctx), rem: remainingSec(x.r, ctx) }));
-  const isSoon = x => x.s === 'active' && x.rem != null && x.rem < 2 * 86400;
-  const match = (x, k) => k === 'all' || (k === 'soon' ? isSoon(x) : x.s === k);
-  const TABS = [['active', 'Activas'], ['soon', 'Por vencer (48 h)'], ['unused', 'Sin usar'], ['paused', 'Pausadas'], ['expired', 'Vencidas'], ['all', 'Todas']];
-  const tabs = TABS.map(([k, l]) => `<a href="/keys?f=${k}" class="${k === f ? 'on' : ''}">${l} · ${keys.filter(x => match(x, k)).length}</a>`).join('');
-  const list = keys.filter(x => match(x, f)).sort((a, b) => f === 'soon' ? a.rem - b.rem : (b.r.lastSeen || b.r.created || 0) - (a.r.lastSeen || a.r.created || 0));
+  const keys = (await loadKeys(env)).filter(x => (me.admin || x.r.vendor === me.user) && (!vf || x.r.vendor === vf)).map(x => ({ ...x, s: keyState(x.r, ctx), rem: remainingSec(x.r, ctx) }));
+  const list = keys.filter(x => matchTab(x, f)).sort((a, b) => f === 'soon' ? a.rem - b.rem : (b.r.lastSeen || b.r.created || 0) - (a.r.lastSeen || a.r.created || 0));
+  return { f, vf, ctx, keys, list };
+}
+const keyLink = k => `/keys/ver?k=${encodeURIComponent(k)}`;
+
+async function viewKeys(env, me, url, created) {
+  const { f, vf, ctx, keys, list } = await keyRows(env, me, url);
+  const qs = k => `/keys?f=${k}${vf ? '&v=' + encodeURIComponent(vf) : ''}`;
+  const tabs = KEY_TABS.map(([k, l]) => `<a href="${qs(k)}" class="${k === f ? 'on' : ''}">${l} · ${keys.filter(x => matchTab(x, k)).length}</a>`).join('');
+  const ret = qs(f);
   const items = list.slice(0, 500).map(({ key, r, s, rem }) => {
     const d = durSec(r), exp = expiresAt(r, ctx);
     const dev = r.udid ? `<span>UDID <b class="mono">${esc(r.udid.slice(0, 8))}…${esc(r.udid.slice(-4))}</b></span>` : r.hwid ? '<span>Dispositivo anterior (aún sin UDID)</span>' : '<span>Sin dispositivo</span>';
     const why = s === 'paused' && !r.paused ? ' · VENDEDOR' : '';
     return `<div class="item glass" data-q="${esc((key + ' ' + (r.note || '') + ' ' + (r.vendor || '') + ' ' + (r.udid || '')).toUpperCase())}">
-      <div class="ihead"><span class="mono">${esc(key)}</span><span class="chip c-${isSoon({ s, rem }) ? 'soon' : s}">${STATE_LABEL[s]}${why}${r.trial ? ' · PRUEBA' : ''}</span></div>
+      <div class="ihead"><label class="pickl"><input type="checkbox" class="pick" name="keys" value="${esc(key)}" form="bulk"><a class="mono" href="${keyLink(key)}">${esc(key)}</a></label><span class="chip c-${isSoon({ s, rem }) ? 'soon' : s}">${STATE_LABEL[s]}${why}${r.trial ? ' · PRUEBA' : ''}</span></div>
       <div class="meta"><span>Plan <b>${planLabel(d)}</b></span><span>${r.activated ? 'Restante' : 'Duración'} <b>${fmtDur(rem)}</b></span>${r.activated ? `<span>Activada <b>${fmtDate(r.activated)}</b></span>` : ''}${exp ? `<span>Vence <b>${s === 'paused' ? 'congelada' : fmtDate(exp)}</b></span>` : ''}${dev}<span>Usos <b>${r.uses || 0}</b></span>${r.device?.model ? `<span>${esc(r.device.model)} ${r.device.ios ? '· iOS ' + esc(r.device.ios) : ''}</span>` : ''}${me.admin && r.vendor ? `<span>Vendedor <b>${esc(r.vendor)}</b></span>` : ''}${r.price ? `<span>Precio <b>${money(r.price)}</b></span>` : ''}${r.note ? `<span>Nota <b>${esc(r.note)}</b></span>` : ''}</div>
-      <div class="acts"><button class="btn sm ghost" data-copy="${esc(key)}">Copiar</button>
-        ${s === 'expired' ? '' : r.paused ? postBtn('/keys/act', { key, a: 'resume', f }, 'Reanudar') : postBtn('/keys/act', { key, a: 'pause', f }, 'Pausar')}
-        ${me.admin ? `<form method="post" action="/keys/act" class="inline">${hidden({ key, a: 'add', f })}<input name="days" type="number" step="any" min="-3650" max="3650" placeholder="días" required><button class="btn sm ghost">+ Tiempo</button></form>` : ''}
-        ${(r.udid || r.hwid) ? postBtn('/keys/act', { key, a: 'reset', f }, 'Liberar dispositivo', 'ghost', 'La key se podrá usar en otro iPhone. ¿Continuar?') : ''}
-        ${postBtn('/keys/act', { key, a: 'delete', f }, 'Borrar', 'bad', `¿Mandar ${key} a la papelera? Se puede restaurar durante 7 días.`)}</div></div>`;
+      <div class="acts"><button class="btn sm ghost" data-copy="${esc(key)}">Copiar</button><a class="btn sm ghost" href="${keyLink(key)}">Ver / editar</a>
+        ${s === 'expired' ? '' : r.paused ? postBtn('/keys/act', { key, a: 'resume', ret }, 'Reanudar') : postBtn('/keys/act', { key, a: 'pause', ret }, 'Pausar')}
+        ${me.admin ? `<form method="post" action="/keys/act" class="inline">${hidden({ key, a: 'add', ret })}<input name="days" type="number" step="any" min="-3650" max="3650" placeholder="días" required><button class="btn sm ghost">+ Tiempo</button></form>` : ''}
+        ${(r.udid || r.hwid) ? postBtn('/keys/act', { key, a: 'reset', ret }, 'Liberar dispositivo', 'ghost', 'La key se podrá usar en otro iPhone. ¿Continuar?') : ''}
+        ${postBtn('/keys/act', { key, a: 'delete', ret }, 'Borrar', 'bad', `¿Mandar ${key} a la papelera? Se puede restaurar durante 7 días.`)}</div></div>`;
   }).join('') || `<div class="empty">No hay keys en esta lista.</div>`;
   const newBox = created ? `<div class="card glass"><h2>${created.length} key${created.length > 1 ? 's' : ''} creada${created.length > 1 ? 's' : ''}</h2>
     <div class="newkeys mono">${created.map(k => `<div>${esc(k)}</div>`).join('')}</div><button class="btn" data-copy="${esc(created.join('\n'))}">Copiar todas</button></div>` : '';
   const credits = !me.admin && me.vendor.credits != null ? `<p class="mut small">Te quedan <b>${me.vendor.credits}</b> créditos. Cada key usa 1.</p>` : '';
   const vendOpts = me.admin ? `<div><label>Vendedor (opcional)</label><input name="vendor" maxlength="40" list="vlist"><datalist id="vlist">${Object.keys(ctx.vendors).map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>` : '';
+  const bulk = list.length ? `<form id="bulk" method="post" action="/keys/bulk" class="card glass bulk" data-confirm="¿Aplicar la acción a las keys marcadas?">${hidden({ ret })}
+    <label class="chk" style="margin:0"><input type="checkbox" id="pickall"> Marcar todas las que se ven · <b id="pickn">0</b> marcadas</label>
+    <div class="inline"><select name="a" style="width:auto"><option value="pause">Pausar</option><option value="resume">Reanudar</option><option value="reset">Liberar dispositivo</option>${me.admin ? '<option value="add">Sumar días</option>' : ''}<option value="delete">Mandar a la papelera</option></select>
+    ${me.admin ? '<input name="days" type="number" step="any" min="-3650" max="3650" placeholder="días">' : ''}<button class="btn sm">Aplicar</button></div>
+    <p class="mut small" style="margin:6px 0 0">Máximo 100 keys por vez.</p></form>` : '';
   const body = `${newBox}<details class="card glass" ${created ? '' : 'open'}><summary><b>Crear keys</b></summary><form method="post" action="/keys/new" style="margin-top:14px">${credits}
     <div class="row"><div><label>Cantidad</label><input name="count" type="number" min="1" max="100" value="1" required></div>
     <div><label>Duración</label><input name="amount" type="number" step="any" min="1" max="3650" value="7" required></div>
     <div><label>Unidad</label><select name="unit"><option value="days">Días</option><option value="hours">Horas</option>${me.admin ? '<option value="perm">Permanente</option>' : ''}</select></div></div>
     <div class="row"><div><label>Precio por key (opcional)</label><input name="price" type="number" step="any" min="0" placeholder="0"></div><div><label>Nota (opcional)</label><input name="note" maxlength="80" placeholder="Cliente, pago…"></div>${vendOpts}</div>
+    <div class="row"><div><label>Nombre personalizado (opcional, solo si creas 1)</label><input name="name" maxlength="40" class="mono" placeholder="CLIENTE-JUAN" pattern="[A-Za-z0-9-]{4,40}" autocapitalize="characters"></div></div>
     <label class="chk"><input type="checkbox" name="trial" value="1"> Es de prueba</label>
     <p class="mut small">El tiempo empieza a contar cuando el cliente entra por primera vez con su UDID aprobado.</p>
     <button class="btn">Crear</button></form></details>
-    <input id="q" class="search" placeholder="Buscar key, nota, vendedor o UDID…"><div class="tabs">${tabs}</div>${items}${list.length > 500 ? `<p class="mut small">Mostrando 500 de ${list.length}. Usa el buscador.</p>` : ''}`;
+    ${vf ? `<div class="banner">Mostrando solo keys de <b>${esc(vf)}</b> · <a href="/keys?f=${f}">quitar filtro</a></div>` : ''}
+    <div class="acts" style="margin:0 0 12px"><a class="btn sm ghost" href="/keys/csv?f=${f}${vf ? '&v=' + encodeURIComponent(vf) : ''}">Descargar esta lista (Excel)</a></div>
+    <input id="q" class="search" placeholder="Buscar key, nota, vendedor o UDID…"><div class="tabs">${tabs}</div>${bulk}${items}${list.length > 500 ? `<p class="mut small">Mostrando 500 de ${list.length}. Usa el buscador.</p>` : ''}`;
   return page(env, me, '/keys', me.admin ? 'Keys' : 'Mis keys', body, flashOf(url));
+}
+
+const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+async function doCsv(env, me, url) {
+  const { f, ctx, list } = await keyRows(env, me, url);
+  const head = ['key', 'estado', 'plan', 'duracion', 'restante', 'restante_segundos', 'creada', 'activada', 'vence', 'udid', 'modelo', 'usos', 'vendedor', 'precio', 'prueba', 'nota'];
+  const rows = list.map(({ key, r, s, rem }) => { const e = expiresAt(r, ctx); return [key, STATE_LABEL[s], planLabel(durSec(r)), durSec(r) ? fmtDur(durSec(r)) : 'permanente', fmtDur(rem), rem ?? '', fmtDate(r.created), fmtDate(r.activated), s === 'paused' ? 'congelada' : fmtDate(e), r.udid || '', r.device?.model || '', r.uses || 0, r.vendor || '', r.price || 0, r.trial ? 'si' : 'no', r.note || '']; });
+  const csv = '﻿' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
+  return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="nyxel-keys-${f}-${new Date(ctx.t).toISOString().slice(0, 10)}.csv"`, 'cache-control': 'no-store' } });
+}
+
+async function viewKey(env, me, url) {
+  const key = normKey(url.searchParams.get('k'));
+  const r = RE_KEY.test(key) ? await getJSON(env, KP + key) : null;
+  if (!r || (!me.admin && r.vendor !== me.user)) return back('/keys', 'Esa key no existe', 1);
+  const ctx = await loadCtx(env), s = keyState(r, ctx), rem = remainingSec(r, ctx), d = durSec(r), exp = expiresAt(r, ctx);
+  const frozen = exp && r.activated ? Math.max(0, Math.round((exp - r.activated - d * 1000) / 1000)) : 0;
+  const u = me.admin && r.udid ? await getJSON(env, UP + r.udid) : null;
+  const ret = keyLink(key);
+  const kv = (l, v, c = '') => `<div class="${c}"><span class="mut small">${l}</span><b>${v}</b></div>`;
+  const info = `<div class="kv">${kv('Estado', `<span class="chip c-${s}">${STATE_LABEL[s]}${s === 'paused' && !r.paused ? ' · VENDEDOR' : ''}</span>`)}${kv('Plan', planLabel(d))}${kv('Duración total', d ? fmtDur(d) : 'Permanente')}${kv(r.activated ? 'Restante' : 'Sin empezar', fmtDur(rem))}
+    ${kv('Creada', fmtDate(r.created))}${kv('Activada', fmtDate(r.activated))}${kv('Vence', s === 'paused' ? 'congelada' : fmtDate(exp))}${kv('Tiempo congelado (pausas)', frozen ? fmtDur(frozen) : '—')}
+    ${kv('UDID', r.udid ? `<span class="mono small">${esc(r.udid)}</span>${u ? ` <span class="chip c-${u.status}">${STATE_LABEL[u.status]}</span>` : ''}` : r.hwid ? 'Dispositivo anterior' : '—', 'wide2')}${kv('iPhone', esc([r.device?.model, r.device?.ios && 'iOS ' + r.device.ios].filter(Boolean).join(' · ') || '—'))}${kv('Usos', r.uses || 0)}${kv('Último uso', fmtDate(r.lastSeen))}
+    ${kv('Vendedor', esc(r.vendor || '—'))}${kv('Creada por', esc(r.soldBy || '—'))}${kv('Precio', money(r.price))}${kv('Prueba', r.trial ? 'Sí' : 'No')}</div>`;
+  const acts = `<div class="acts"><button class="btn sm ghost" data-copy="${esc(key)}">Copiar key</button>
+    ${s === 'expired' ? '' : r.paused ? postBtn('/keys/act', { key, a: 'resume', ret }, 'Reanudar', 'ok') : postBtn('/keys/act', { key, a: 'pause', ret }, 'Pausar', 'warn')}
+    ${me.admin ? `<form method="post" action="/keys/act" class="inline">${hidden({ key, a: 'add', ret })}<input name="days" type="number" step="any" min="-3650" max="3650" placeholder="días" required><button class="btn sm ghost">+ Tiempo</button></form>` : ''}
+    ${(r.udid || r.hwid) ? postBtn('/keys/act', { key, a: 'reset', ret }, 'Liberar dispositivo', 'ghost', 'La key se podrá usar en otro iPhone. ¿Continuar?') : ''}
+    ${me.admin && r.udid ? `<a class="btn sm ghost" href="/udids?f=${u?.status || 'approved'}">Ver UDID</a>` : ''}
+    ${postBtn('/keys/act', { key, a: 'delete', ret: '/keys' }, 'Borrar', 'bad', `¿Mandar ${key} a la papelera? Se puede restaurar durante 7 días.`)}</div>`;
+  const unit = !d ? 'perm' : d % 86400 === 0 ? 'days' : 'hours', amt = !d ? '' : unit === 'days' ? d / 86400 : Math.round(d / 36) / 100;
+  const sel = (v, l) => `<option value="${v}" ${unit === v ? 'selected' : ''}>${l}</option>`;
+  const edit = `<form method="post" action="/keys/edit" class="card glass"><h2>Editar</h2>${hidden({ key })}
+    <div class="row"><div><label>Nota</label><input name="note" maxlength="80" value="${esc(r.note)}"></div><div><label>Precio</label><input name="price" type="number" step="any" min="0" value="${r.price || ''}"></div>
+    ${me.admin ? `<div><label>Vendedor</label><input name="vendor" maxlength="40" list="vlist" value="${esc(r.vendor)}"><datalist id="vlist">${Object.keys(ctx.vendors).map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>` : ''}</div>
+    ${me.admin ? `<div class="row"><div><label>Duración total</label><input name="amount" type="number" step="any" min="0" max="3650" value="${amt}"></div><div><label>Unidad</label><select name="unit">${sel('days', 'Días')}${sel('hours', 'Horas')}${sel('perm', 'Permanente')}</select></div></div>
+    <p class="mut small">La duración total cuenta desde que se activó. Para sumar o quitar tiempo rápido usa <b>+ Tiempo</b>.</p>` : ''}
+    <label class="chk"><input type="checkbox" name="trial" value="1" ${r.trial ? 'checked' : ''}> Es de prueba</label><button class="btn">Guardar cambios</button></form>`;
+  let hist = Array.isArray(r.hist) ? r.hist.slice() : [];
+  if (!hist.length) { if (r.created) hist.push([r.created, r.soldBy || '', 'Creada']); if (r.activated) hist.push([r.activated, 'app', 'Activada']); }
+  const histH = hist.reverse().map(([t, w, x]) => `<tr><td class="small">${fmtDate(t)}</td><td>${esc(x)}</td><td class="mut small">${esc(w)}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">Sin historial.</td></tr>';
+  const body = `<p><a href="/keys" class="mut small">← Volver a keys</a></p><div class="card glass">${info}${acts}</div>${edit}
+    <div class="card glass"><h2>Historial</h2><div class="tw"><table><tbody>${histH}</tbody></table></div>${r.keyType !== 'v2' ? '<p class="mut small">Key migrada: solo se conoce el historial desde la migración.</p>' : ''}</div>`;
+  return page(env, me, '/keys', key, body, flashOf(url));
+}
+
+async function doKeysEdit(req, env, me) {
+  const g = await form(req), key = normKey(g('key')), ret = keyLink(key);
+  const r = RE_KEY.test(key) ? await getJSON(env, KP + key) : null;
+  if (!r || (!me.admin && r.vendor !== me.user)) return back('/keys', 'Esa key no existe', 1);
+  const t = now(), ch = [];
+  const note = clip(g('note'), 80); if (note !== (r.note || '')) { r.note = note; ch.push('nota'); }
+  const price = Math.max(0, +g('price') || 0); if (price !== (r.price || 0)) { r.price = price; ch.push(`precio ${money(price)}`); }
+  const trial = g('trial') === '1'; if (trial !== !!r.trial) { r.trial = trial; ch.push(trial ? 'marcada de prueba' : 'ya no es de prueba'); }
+  if (me.admin) {
+    const unit = g('unit'), amount = parseFloat(g('amount'));
+    if (unit !== 'perm' && !(amount > 0)) return back(ret, 'Pon la duración (mayor que 0) o elige Permanente', 1);
+    const secs = unit === 'perm' ? 0 : Math.round(Math.min(3650, amount) * (unit === 'hours' ? 3600 : 86400));
+    if (unit !== 'perm' && secs < 3600) return back(ret, 'La duración mínima es 1 hora', 1);
+    if (secs !== durSec(r)) { r.durationSeconds = secs; r.days = Math.floor(secs / 86400); ch.push(`duración ${secs ? fmtDur(secs) : 'permanente'}`); }
+    const vendor = clip(g('vendor'), 40);
+    if (vendor !== (r.vendor || '')) {
+      const ctx = await loadCtx(env);
+      bakeVendor(r, ctx, t); r.vendor = vendor; r.vendorSince = t;
+      ch.push(`vendedor ${vendor || 'ninguno'}`);
+    }
+  }
+  if (!ch.length) return back(ret, 'No cambiaste nada');
+  addHist(r, me.user, 'Editada: ' + ch.join(', '), t);
+  await putJSON(env, KP + key, r);
+  await ev(env, me.admin ? 'admin' : 'vendedor', `${me.user} editó ${key}: ${ch.join(', ')}`);
+  return back(ret, 'Cambios guardados');
 }
 
 async function viewUdids(env, me, url) {
@@ -520,14 +649,17 @@ async function viewUdids(env, me, url) {
   const names = all.filter(k => k.metadata?.s === f).map(k => k.name);
   const vals = await getMany(env, names);
   const rows = names.map((n, i) => ({ udid: n.slice(UP.length), u: vals[i] })).filter(x => x.u).sort((a, b) => (b.u.lastSeen || 0) - (a.u.lastSeen || 0));
-  const items = rows.map(({ udid, u }) => `<div class="item glass" data-q="${esc((udid + ' ' + (u.key || '') + ' ' + (u.note || '')).toUpperCase())}">
+  const byDev = {};
+  for (const { key, r } of await loadKeys(env)) if (r.udid) (byDev[r.udid] ||= []).push(key);
+  const items = rows.map(({ udid, u }) => `<div class="item glass" data-q="${esc((udid + ' ' + (u.key || '') + ' ' + (u.note || '') + ' ' + (byDev[udid] || []).join(' ')).toUpperCase())}">
     <div class="ihead"><span class="mono">${esc(udid)}</span><span class="chip c-${u.status}">${STATE_LABEL[u.status]}</span></div>
-    <div class="meta">${u.model ? `<span><b>${esc(u.model)}</b>${u.ios ? ' · iOS ' + esc(u.ios) : ''}</span>` : ''}${u.key ? `<span>Key <b class="mono">${esc(u.key)}</b></span>` : ''}<span>Pidió acceso <b>${fmtDate(u.created)}</b></span><span>Último intento <b>${fmtDate(u.lastSeen)}</b></span>${u.note ? `<span>Nota <b>${esc(u.note)}</b></span>` : ''}</div>
+    <div class="meta">${u.model ? `<span><b>${esc(u.model)}</b>${u.ios ? ' · iOS ' + esc(u.ios) : ''}</span>` : ''}${u.key ? `<span>Key <b class="mono">${esc(u.key)}</b></span>` : ''}<span>Pidió acceso <b>${fmtDate(u.created)}</b></span><span>Último intento <b>${fmtDate(u.lastSeen)}</b></span>${u.note ? `<span>Nota <b>${esc(u.note)}</b></span>` : ''}<span>Keys en este iPhone ${(byDev[udid] || []).map(k => `<a class="mono" href="${keyLink(k)}"><b>${esc(k)}</b></a>`).join(', ') || '<b>ninguna todavía</b>'}</span></div>
     <div class="acts">${u.status !== 'approved' ? postBtn('/udids/act', { udid, a: 'approve', f }, 'Aprobar', 'ok') : ''}${u.status === 'pending' ? postBtn('/udids/act', { udid, a: 'reject', f }, 'Rechazar', 'bad') : ''}${u.status === 'approved' ? postBtn('/udids/act', { udid, a: 'reject', f }, 'Quitar acceso', 'bad', 'Este iPhone ya no podrá entrar. ¿Continuar?') : ''}${postBtn('/udids/act', { udid, a: 'delete', f }, 'Borrar', 'ghost', 'Se borra el registro. Si vuelve a intentar, aparecerá como pendiente.')}</div></div>`).join('') || `<div class="empty">Nada por aquí.</div>`;
   const body = `<div class="card glass"><h2>Aprobar un UDID manualmente</h2><form method="post" action="/udids/act">${hidden({ a: 'add', f })}
     <div class="row"><div><label>UDID</label><input name="udid" class="mono" required placeholder="00008110-…"></div><div><label>Nota (opcional)</label><input name="note" maxlength="80"></div></div><button class="btn">Aprobar</button></form>
     <p class="mut small">Los clientes sacan su UDID en <b>/udid</b> desde Safari.</p></div>
-    <input id="q" class="search" placeholder="Buscar UDID, key o nota…"><div class="tabs">${tabs}</div>${items}`;
+    <input id="q" class="search" placeholder="Buscar UDID, key o nota…"><div class="tabs">${tabs}</div>
+    ${f === 'pending' && rows.length > 1 ? `<div class="acts" style="margin:0 0 12px">${postBtn('/udids/act', { a: 'approve_all', f }, `Aprobar los ${rows.length} pendientes`, 'ok', `¿Aprobar los ${rows.length} UDIDs pendientes? Todos esos iPhone podrán entrar.`)}</div>` : ''}${items}`;
   return page(env, me, '/udids', 'UDIDs', body, flashOf(url));
 }
 
@@ -550,7 +682,10 @@ async function viewVendedores(env, me, url) {
       ${hasAcc ? `<form method="post" action="/vendedores/act" class="inline">${hidden({ u: n, a: 'credits' })}<input name="n" type="number" step="1" placeholder="±" required><button class="btn sm ghost">Créditos</button></form>
       ${postBtn('/vendedores/act', { u: n, a: 'unlimited' }, 'Ilimitado', 'ghost')}
       ${postBtn('/vendedores/act', { u: n, a: v.active ? 'disable' : 'enable' }, v.active ? 'Quitar acceso' : 'Dar acceso', v.active ? 'bad' : 'ok')}
-      <form method="post" action="/vendedores/act" class="inline">${hidden({ u: n, a: 'password' })}<input name="pw" type="text" minlength="8" placeholder="nueva clave" style="width:130px" required><button class="btn sm ghost">Cambiar clave</button></form>` : ''}</div></div>`;
+      <form method="post" action="/vendedores/act" class="inline">${hidden({ u: n, a: 'password' })}<input name="pw" type="text" minlength="8" placeholder="nueva clave" style="width:130px" required><button class="btn sm ghost">Cambiar clave</button></form>` : ''}
+      <form method="post" action="/vendedores/act" class="inline">${hidden({ u: n, a: 'rename' })}<input name="name" maxlength="40" placeholder="nombre" value="${esc(v?.name || n)}" style="width:130px" required><button class="btn sm ghost">Renombrar</button></form>
+      <a class="btn sm ghost" href="/keys?f=all&v=${encodeURIComponent(n)}">Ver sus keys</a>
+      ${hasAcc ? postBtn('/vendedores/act', { u: n, a: 'delete_acc' }, 'Borrar cuenta', 'bad', `¿Borrar la cuenta de ${n}? Ya no podrá entrar al panel y se revocan sus tokens API. Sus keys NO se borran y siguen funcionando.`) : ''}</div></div>`;
   }).join('') || '<div class="empty">Todavía no hay vendedores.</div>';
   const body = `<details class="card glass"><summary><b>Crear cuenta de vendedor</b></summary><form method="post" action="/vendedores/act" style="margin-top:14px">${hidden({ a: 'create' })}
     <div class="row"><div><label>Usuario (minúsculas, sin espacios)</label><input name="u" required pattern="[a-z0-9_]{3,20}" autocapitalize="none"></div><div><label>Nombre</label><input name="name" maxlength="40"></div></div>
@@ -673,7 +808,9 @@ function viewCuenta(env, me, url) {
     <label>Contraseña actual</label><input type="password" name="cur" required autocomplete="current-password">
     <div style="height:10px"></div><label>Nueva contraseña (mínimo 10)</label><input type="password" name="new1" minlength="10" required autocomplete="new-password">
     <div style="height:10px"></div><label>Repite la nueva</label><input type="password" name="new2" minlength="10" required autocomplete="new-password">
-    <button class="btn wide">Cambiar</button></form>`;
+    <button class="btn wide">Cambiar</button></form>
+    <div class="card glass narrow"><h2>Sesiones</h2><p class="mut small">Saca tu cuenta de cualquier otro celular o computadora donde hayas entrado. Aquí sigues dentro.</p>
+    ${postBtn('/cuenta/sesiones', {}, 'Cerrar sesión en todos los demás', 'warn', '¿Cerrar tu sesión en todos los otros dispositivos?')}</div>`;
   return page(env, me, '/cuenta', 'Cuenta', body, flashOf(url));
 }
 
@@ -686,47 +823,92 @@ async function doKeysNew(req, env, me, url) {
   const unit = g('unit'), amount = Math.min(3650, Math.max(1, parseFloat(g('amount')) || 1));
   if (unit === 'perm' && !me.admin) return back('/keys', 'No puedes crear keys permanentes', 1);
   const secs = unit === 'perm' ? 0 : Math.round(amount * (unit === 'hours' ? 3600 : 86400));
+  let name = '';
+  if (g('name')) {
+    name = normKey(g('name'));
+    if (count !== 1) return back('/keys', 'El nombre personalizado solo se puede usar creando 1 key', 1);
+    if (!RE_KEY.test(name) || !/[A-Z0-9]/.test(name)) return back('/keys', 'Nombre no válido: solo letras, números y guiones (4 a 40)', 1);
+    if (await env.KEYS.get(KP + name) || await env.KEYS.get(TP + name)) return back('/keys', `Ya existe una key ${name} (o está en la papelera)`, 1);
+  }
   let vendor = me.admin ? clip(g('vendor'), 40) : me.user;
   if (!me.admin) {
     const v = await getJSON(env, VP + me.user);
     if (v.credits != null && v.credits < count) return back('/keys', v.credits ? `Solo te quedan ${v.credits} créditos` : 'Ya no tienes créditos. Pídele más al administrador.', 1);
     if (v.credits != null) { v.credits -= count; await putJSON(env, VP + me.user, v); me.vendor = v; }
   }
-  const out = await createKeys(env, count, secs, { note: g('note'), vendor, trial: g('trial') === '1', price: g('price'), soldBy: me.admin ? (vendor || 'admin') : me.user });
-  await ev(env, me.admin ? 'admin' : 'vendedor', `${me.user} creó ${count} key(s) · ${secs ? fmtDur(secs) : 'permanente'}`);
+  const out = await createKeys(env, count, secs, { name, note: g('note'), vendor, trial: g('trial') === '1', price: g('price'), soldBy: me.admin ? (vendor || 'admin') : me.user });
+  await ev(env, me.admin ? 'admin' : 'vendedor', `${me.user} creó ${count} key(s) · ${secs ? fmtDur(secs) : 'permanente'}${name ? ' · ' + name : ''}`);
   url.searchParams.set('f', 'unused');
   return viewKeys(env, me, url, out);
 }
 
-async function doKeysAct(req, env, me) {
-  const g = await form(req), key = normKey(g('key')), a = g('a'), f = g('f') || 'active';
-  const ret = `/keys?f=${encodeURIComponent(f)}`;
-  const rec = await getJSON(env, KP + key);
-  if (!rec || (!me.admin && rec.vendor !== me.user)) return back(ret, 'Esa key no existe', 1);
-  const t = now(), who = me.admin ? 'admin' : me.user, type = me.admin ? 'admin' : 'vendedor';
-  if (a === 'delete') {
-    await putJSON(env, TP + key, { ...rec, trashedAt: t, trashedBy: who }, { expirationTtl: 7 * 86400 });
-    await env.KEYS.delete(KP + key);
-    await ev(env, type, `${who} mandó ${key} a la papelera`);
-    return back(ret, `Key ${key} enviada a la papelera`);
-  }
-  let msg;
-  if (a === 'pause') { setKeyPaused(rec, true, t); msg = 'pausada: su tiempo está congelado'; }
-  else if (a === 'resume') { setKeyPaused(rec, false, t); msg = 'reanudada'; }
-  else if (a === 'reset') { rec.udid = ''; rec.hwid = ''; msg = 'liberada: se puede usar en otro iPhone'; }
-  else if (a === 'add' && me.admin) {
-    const days = parseFloat(g('days'));
-    if (!isFinite(days) || !days) return back(ret, 'Pon cuántos días sumar', 1);
+const safeRet = s => /^\/keys(\/ver)?(\?[A-Za-z0-9=&%._~!'()*-]*)?$/.test(s) ? s : '/keys';
+// Aplica una acción a un registro de key en memoria. Regresa texto o {err}.
+function applyKeyAction(rec, a, me, t, days, ctx) {
+  if (a === 'pause') { if (rec.paused) return { err: 'ya estaba pausada' }; setKeyPaused(rec, true, t); return 'pausada: su tiempo está congelado'; }
+  if (a === 'resume') { if (!rec.paused) return { err: 'no estaba pausada' }; setKeyPaused(rec, false, t); return 'reanudada'; }
+  if (a === 'reset') { if (!rec.udid && !rec.hwid) return { err: 'no tenía dispositivo' }; rec.udid = ''; rec.hwid = ''; return 'liberada: se puede usar en otro iPhone'; }
+  if (a === 'add' && me.admin) {
+    if (!isFinite(days) || !days) return { err: 'pon cuántos días sumar' };
     const cur = durSec(rec);
-    if (!cur) return back(ret, 'Es permanente, no necesita tiempo', 1);
+    if (!cur) return { err: 'es permanente' };
     rec.durationSeconds = Math.max(3600, cur + Math.round(days * 86400));
     rec.days = Math.floor(rec.durationSeconds / 86400);
-    const ctx = await loadCtx(env);
-    msg = `ahora tiene ${fmtDur(remainingSec(rec, ctx))}`;
-  } else return back(ret, 'Acción no válida', 1);
+    return `${days > 0 ? '+' : ''}${days} días · ahora tiene ${fmtDur(remainingSec(rec, ctx))}`;
+  }
+  return { err: 'acción no válida' };
+}
+async function trashKey(env, key, rec, who, t) {
+  addHist(rec, who, 'Mandada a la papelera', t);
+  await putJSON(env, TP + key, { ...rec, trashedAt: t, trashedBy: who }, { expirationTtl: 7 * 86400 });
+  await env.KEYS.delete(KP + key);
+}
+
+async function doKeysAct(req, env, me) {
+  const g = await form(req), key = normKey(g('key')), a = g('a');
+  const ret = safeRet(g('ret') || '/keys');
+  const rec = RE_KEY.test(key) ? await getJSON(env, KP + key) : null;
+  if (!rec || (!me.admin && rec.vendor !== me.user)) return back(ret.startsWith('/keys/ver') ? '/keys' : ret, 'Esa key no existe', 1);
+  const t = now(), who = me.admin ? 'admin' : me.user, type = me.admin ? 'admin' : 'vendedor';
+  if (a === 'delete') {
+    await trashKey(env, key, rec, who, t);
+    await ev(env, type, `${who} mandó ${key} a la papelera`);
+    return back(ret.startsWith('/keys/ver') ? '/keys' : ret, `Key ${key} enviada a la papelera`);
+  }
+  const ctx = a === 'add' ? await loadCtx(env) : null;
+  const msg = applyKeyAction(rec, a, me, t, parseFloat(g('days')), ctx);
+  if (msg.err) return back(ret, `${key}: ${msg.err}`, 1);
+  addHist(rec, who, msg.split(':')[0].replace(/^./, c => c.toUpperCase()), t);
   await putJSON(env, KP + key, rec);
   await ev(env, type, `${who}: ${key} ${msg}`);
   return back(ret, `Key ${key} ${msg}`);
+}
+
+async function doKeysBulk(req, env, me) {
+  const f = await req.formData(), a = String(f.get('a') || ''), ret = safeRet(String(f.get('ret') || '/keys'));
+  const keys = [...new Set(f.getAll('keys').map(normKey).filter(k => RE_KEY.test(k)))];
+  if (!keys.length) return back(ret, 'No marcaste ninguna key', 1);
+  if (keys.length > 100) return back(ret, 'Máximo 100 keys por vez', 1);
+  if (!['pause', 'resume', 'reset', 'delete', 'add'].includes(a) || (a === 'add' && !me.admin)) return back(ret, 'Acción no válida', 1);
+  const days = parseFloat(f.get('days'));
+  if (a === 'add' && (!isFinite(days) || !days)) return back(ret, 'Pon cuántos días sumar', 1);
+  const t = now(), who = me.admin ? 'admin' : me.user, ctx = await loadCtx(env);
+  const recs = await getMany(env, keys.map(k => KP + k));
+  let ok = 0, skip = 0;
+  for (let i = 0; i < keys.length; i++) {
+    const rec = recs[i];
+    if (!rec || (!me.admin && rec.vendor !== me.user)) { skip++; continue; }
+    if ((a === 'pause' || a === 'resume') && keyState(rec, ctx) === 'expired') { skip++; continue; }
+    if (a === 'delete') { await trashKey(env, keys[i], rec, who, t); ok++; continue; }
+    const msg = applyKeyAction(rec, a, me, t, days, ctx);
+    if (msg.err) { skip++; continue; }
+    addHist(rec, who, msg.split(':')[0].replace(/^./, c => c.toUpperCase()) + ' (en grupo)', t);
+    await putJSON(env, KP + keys[i], rec); ok++;
+  }
+  const L = { pause: 'pausadas', resume: 'reanudadas', reset: 'liberadas', delete: 'mandadas a la papelera', add: `con ${days > 0 ? '+' : ''}${days} días` };
+  const m = `${ok} key(s) ${L[a]}${skip ? ` · ${skip} sin cambio` : ''}`;
+  await ev(env, me.admin ? 'admin' : 'vendedor', `${who} en grupo: ${m}`);
+  return back(ret, m, !ok);
 }
 
 async function doMisKeys(req, env, me) {
@@ -745,6 +927,13 @@ async function doMisKeys(req, env, me) {
 async function doUdidsAct(req, env) {
   const g = await form(req), a = g('a'), f = g('f') || 'pending', udid = normUdid(g('udid'));
   const ret = `/udids?f=${encodeURIComponent(f)}`;
+  if (a === 'approve_all') {
+    const pend = (await listAll(env, UP)).filter(k => k.metadata?.s === 'pending').map(k => k.name).slice(0, 100);
+    const vals = await getMany(env, pend); let n = 0;
+    for (let i = 0; i < pend.length; i++) { const u = vals[i]; if (!u || u.status !== 'pending') continue; u.status = 'approved'; u.decidedAt = now(); await putUdid(env, pend[i].slice(UP.length), u); n++; }
+    await ev(env, 'admin', `Aprobó ${n} UDID(s) pendientes de un jalón`);
+    return back(ret, `${n} UDID(s) aprobados`);
+  }
   if (!RE_UDID.test(udid)) return back(ret, 'UDID no válido', 1);
   let u = await getJSON(env, UP + udid);
   if (a === 'delete') { await env.KEYS.delete(UP + udid); await ev(env, 'admin', `Borró UDID ${udid}`); return back(ret, 'UDID borrado'); }
@@ -781,9 +970,18 @@ async function doVendedores(req, env) {
   else if (a === 'resume') { v.paused = false; delete v.pausedBy; endFreeze(v, 'vend', t); msg = 'keys reanudadas'; }
   else if (a === 'credits' && v.hash) { const n = parseInt(g('n'), 10); if (!n) return back('/vendedores', 'Pon cuántos créditos sumar o restar', 1); v.credits = Math.max(0, (v.credits ?? 0) + n); msg = `ahora tiene ${v.credits} créditos`; }
   else if (a === 'unlimited' && v.hash) { v.credits = null; msg = 'créditos ilimitados'; }
-  else if (a === 'disable' && v.hash) { v.active = false; msg = 'sin acceso al panel'; }
+  else if (a === 'disable' && v.hash) { v.active = false; v.sv = (v.sv || 0) + 1; msg = 'sin acceso al panel'; }
   else if (a === 'enable' && v.hash) { v.active = true; msg = 'con acceso al panel'; }
-  else if (a === 'password' && v.hash) { if (g('pw').length < 8) return back('/vendedores', 'Mínimo 8 caracteres', 1); v.salt = rand(12); v.hash = await pwHash(env, v.salt, g('pw')); msg = 'contraseña cambiada'; }
+  else if (a === 'password' && v.hash) { if (g('pw').length < 8) return back('/vendedores', 'Mínimo 8 caracteres', 1); v.salt = rand(12); v.hash = await pwHash(env, v.salt, g('pw')); v.sv = (v.sv || 0) + 1; msg = 'contraseña cambiada y sesiones cerradas'; }
+  else if (a === 'rename') { const nm = clip(g('name'), 40); if (!nm) return back('/vendedores', 'Pon el nombre', 1); v.name = nm; msg = `ahora se llama ${nm}`; }
+  else if (a === 'delete_acc' && v.hash) {
+    delete v.hash; delete v.salt; v.active = false; v.credits = null; v.sv = (v.sv || 0) + 1;
+    const ids = (await listAll(env, AP)).map(k => k.name), toks = await getMany(env, ids);
+    let nt = 0;
+    for (let i = 0; i < ids.length; i++) if (toks[i]?.vendor === user) { await env.KEYS.delete(ids[i]); nt++; }
+    msg = `cuenta borrada${nt ? ` y ${nt} token(s) API revocados` : ''}. Sus keys siguen funcionando`;
+    if (!v.paused && !(v.freezes || []).length) { await env.KEYS.delete(VP + user); await ev(env, 'admin', `Vendedor ${user}: ${msg}`); return back('/vendedores', `${user}: ${msg}`); }
+  }
   else return back('/vendedores', 'Acción no válida', 1);
   await putJSON(env, VP + user, v);
   await ev(env, 'admin', `Vendedor ${user}: ${msg}`);
@@ -864,6 +1062,7 @@ async function doPapelera(req, env) {
   if (a === 'restore') {
     if (await env.KEYS.get(KP + key)) return back('/papelera', 'Ya existe una key con ese nombre', 1);
     delete r.trashedAt; delete r.trashedBy;
+    addHist(r, 'admin', 'Restaurada de la papelera');
     await putJSON(env, KP + key, r);
     await env.KEYS.delete(TP + key);
     await ev(env, 'admin', `Restauró ${key}`);
@@ -878,32 +1077,43 @@ async function doCuenta(req, env, me) {
   if (g('new1').length < 10) return back('/cuenta', 'La nueva debe tener mínimo 10 caracteres', 1);
   if (g('new1') !== g('new2')) return back('/cuenta', 'Las contraseñas nuevas no coinciden', 1);
   const salt = rand(12), hash = await pwHash(env, salt, g('new1'));
+  let sv;
   if (me.admin) {
     if (!await checkAdminPw(env, g('cur'))) return back('/cuenta', 'La contraseña actual no es correcta', 1);
-    await putJSON(env, APW, { salt, hash, at: now() });
+    const o = await getJSON(env, APW) || {};
+    sv = (o.sv || 0) + 1;
+    await putJSON(env, APW, { salt, hash, at: now(), sv });
   } else {
     const v = await getJSON(env, VP + me.user);
     if ((await pwHash(env, v.salt, g('cur'))) !== v.hash) return back('/cuenta', 'La contraseña actual no es correcta', 1);
-    v.salt = salt; v.hash = hash;
+    v.salt = salt; v.hash = hash; sv = v.sv = (v.sv || 0) + 1;
     await putJSON(env, VP + me.user, v);
   }
   await ev(env, me.admin ? 'admin' : 'vendedor', `${me.user} cambió su contraseña`);
-  return back('/cuenta', 'Contraseña cambiada');
+  return redirect('/cuenta?ok=' + encodeURIComponent('Contraseña cambiada. Se cerró la sesión en tus otros dispositivos.'), { 'set-cookie': await sessCookie(env, me.user, sv) });
+}
+async function doSesiones(env, me) {
+  let sv;
+  if (me.admin) { const o = await getJSON(env, APW) || {}; sv = o.sv = (o.sv || 0) + 1; await putJSON(env, APW, o); }
+  else { const v = await getJSON(env, VP + me.user); sv = v.sv = (v.sv || 0) + 1; await putJSON(env, VP + me.user, v); }
+  await ev(env, me.admin ? 'admin' : 'vendedor', `${me.user} cerró sus otras sesiones`);
+  return redirect('/cuenta?ok=' + encodeURIComponent('Listo: se cerró la sesión en todos tus otros dispositivos'), { 'set-cookie': await sessCookie(env, me.user, sv) });
 }
 
 async function doLogin(req, env) {
   const ip = req.headers.get('cf-connecting-ip') || '0';
   if (!await hit(env, 'a:' + ip, 8, 900)) return loginPage('Demasiados intentos. Espera 15 minutos.');
   const g = await form(req), user = (g('user') || 'admin').toLowerCase(), pw = g('password');
-  let ok = false;
-  if (user === 'admin') ok = await checkAdminPw(env, pw);
+  let ok = false, sv = 0;
+  if (user === 'admin') { ok = await checkAdminPw(env, pw); sv = (await getJSON(env, APW))?.sv || 0; }
   else if (RE_USER.test(user)) {
     const v = await getJSON(env, VP + user);
     ok = !!(v && v.active && v.hash && (await pwHash(env, v.salt, pw)) === v.hash);
+    sv = v?.sv || 0;
   }
   if (!ok) return loginPage('Usuario o contraseña incorrectos');
   await env.KEYS.delete(RLP + 'a:' + ip);
-  return redirect('/', { 'set-cookie': cookie(await makeSession(env, user), 12 * 3600) });
+  return redirect('/', { 'set-cookie': await sessCookie(env, user, sv) });
 }
 
 // ---------- Router ----------
@@ -946,6 +1156,8 @@ export default {
       if (m === 'GET') {
         if (p === '/') return viewResumen(env, me, url);
         if (p === '/keys') return viewKeys(env, me, url);
+        if (p === '/keys/ver') return viewKey(env, me, url);
+        if (p === '/keys/csv') return doCsv(env, me, url);
         if (p === '/cuenta') return viewCuenta(env, me, url);
         if (p === '/udids') return viewUdids(env, me, url);
         if (p === '/vendedores') return viewVendedores(env, me, url);
@@ -959,6 +1171,9 @@ export default {
       } else if (m === 'POST') {
         if (p === '/keys/new') return doKeysNew(req, env, me, url);
         if (p === '/keys/act') return doKeysAct(req, env, me);
+        if (p === '/keys/bulk') return doKeysBulk(req, env, me);
+        if (p === '/keys/edit') return doKeysEdit(req, env, me);
+        if (p === '/cuenta/sesiones') return doSesiones(env, me);
         if (p === '/mis-keys' && !me.admin) return doMisKeys(req, env, me);
         if (p === '/cuenta') return doCuenta(req, env, me);
         if (p === '/udids/act') return doUdidsAct(req, env);
