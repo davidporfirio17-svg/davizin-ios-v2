@@ -85,7 +85,17 @@ struct Hero3DWebView: UIViewRepresentable {
         // MARK: - WKNavigationDelegate
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            populateModes(in: webView)
             populateHolos(in: webView)
+        }
+
+        private func populateModes(in webView: WKWebView) {
+            let game = NyxelV2Bridge.shared.selectedGame
+            let modes = DavizinModeCatalog.enabledModes(for: game)
+            let payload: [[String: Any]] = modes.map { ["id": $0.id, "label": $0.label, "enabled": $0.enabled] }
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            webView.evaluateJavaScript("window.NYXEL_setModes && window.NYXEL_setModes(\(json));", completionHandler: nil)
         }
 
         private func populateHolos(in webView: WKWebView) {

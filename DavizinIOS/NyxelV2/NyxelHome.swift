@@ -1168,74 +1168,49 @@ private struct NyxelCuentaView: View {
 
 private struct NyxelEstadoView: View {
     @ObservedObject private var counter = NyxelInjectCounter.shared
+    @ObservedObject private var bridge = NyxelV2Bridge.shared
+    @State private var logs: [String] = []
+    @State private var timer: Timer?
 
     var body: some View {
         VStack(spacing: 14) {
-            counterCard
-            motorCard
+            infoCard
+            modesCard
+            logsCard
         }
-    }
-
-    private var counterCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("HOY")
-                    .font(.system(size: 11, weight: .heavy, design: .rounded))
-                    .tracking(2)
-                    .foregroundStyle(Color.white.opacity(0.85))
-                Spacer()
-                HStack(spacing: 4) {
-                    Image(systemName: "bolt.fill").font(.system(size: 10, weight: .bold))
-                    Text("inyecciones").font(.system(size: 10, weight: .semibold))
-                }
-                .foregroundStyle(Color.white.opacity(0.55))
+        .onAppear {
+            logs = NyxelActivityLog.recentEntries
+            timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+                logs = NyxelActivityLog.recentEntries
             }
-            Text("\(counter.today)")
-                .font(.system(size: 64, weight: .heavy, design: .rounded))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(counter.today == 0 ? "Aún no has inyectado hoy." : "Se reinicia cada día a medianoche.")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.5))
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(NyxelHomeGlass.fill()))
-        .overlay(
-            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.08), .clear], startPoint: .top, endPoint: .center))
-                .blendMode(.plusLighter).allowsHitTesting(false)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
-                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
-        )
-        .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
+        .onDisappear { timer?.invalidate() }
     }
 
-    private var motorCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private var infoCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(NyxelPalette.success)
-                Text("MOTOR NX-v2")
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(NyxelPalette.accent)
+                Text("SESIÓN")
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .tracking(2)
                     .foregroundStyle(.white)
-                Spacer()
-                HStack(spacing: 5) {
-                    Circle().fill(NyxelPalette.warning).frame(width: 7, height: 7)
-                    Text("SIMULADOR")
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .tracking(1.2)
-                        .foregroundStyle(NyxelPalette.warning)
-                }
             }
-            Text("Monitorea el motor y la sesión activa. Cuando conectemos el inyector real, aquí verás uptime, última inyección y versión de assets cargados.")
-                .font(.system(size: 12))
-                .foregroundStyle(Color.white.opacity(0.6))
-                .fixedSize(horizontal: false, vertical: true)
+            estadoRow("Key", value: KeyValidator.currentSessionToken ?? "—")
+            estadoRow("Plan", value: "Activa")
+            estadoRow("Dispositivo", value: KeyValidator.getDeviceModel())
+            estadoRow("iOS", value: KeyValidator.getIOSVersion())
+            estadoRow("Build", value: KeyValidator.getAppBuild())
+            estadoRow("HWID", value: String(KeyValidator.getDeviceHWID().prefix(12)) + "…")
+            estadoRow("Juego", value: bridge.selectedGame == .freeFireMax ? "Free Fire MAX" : "Free Fire")
+            estadoRow("Inyecciones hoy", value: "\(counter.today)")
+            let rem = bridge.remainingSeconds
+            let h = rem / 3600; let m = (rem % 3600) / 60
+            estadoRow("Tiempo restante", value: rem > 0 ? "\(h)h \(m)m" : "—")
+            estadoRow("Modos cargados", value: "\(DavizinModeCatalog.enabledModes(for: bridge.selectedGame).count)")
+            estadoRow("Archivos", value: "\(KeyValidator.cachedFiles.count)")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1245,6 +1220,120 @@ private struct NyxelEstadoView: View {
                 .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
         )
         .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
+    }
+
+    private var modesCard: some View {
+        let modes = DavizinModeCatalog.enabledModes(for: bridge.selectedGame)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "target")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(NyxelPalette.accent)
+                Text("MODOS")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(modes.count) activos")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.5))
+            }
+            if modes.isEmpty {
+                Text("No hay modos disponibles.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.white.opacity(0.5))
+            } else {
+                ForEach(modes) { mode in
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(mode.enabled ? NyxelPalette.success : Color.white.opacity(0.3))
+                            .frame(width: 6, height: 6)
+                        Text(mode.label)
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Text(mode.id)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(Color.white.opacity(0.4))
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(NyxelHomeGlass.fill()))
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
+    }
+
+    private var logsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "terminal.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(NyxelPalette.success)
+                Text("LOGS")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(logs.count) entradas")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.5))
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(logs.enumerated()), id: \.offset) { _, entry in
+                        logRow(entry)
+                    }
+                }
+            }
+            .frame(maxHeight: 320)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous).fill(NyxelHomeGlass.fill()))
+        .overlay(
+            RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
+                .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.75), radius: 14, x: 0, y: 6)
+    }
+
+    private func logRow(_ entry: String) -> some View {
+        let parts = entry.split(separator: " ", maxSplits: 2)
+        let time = parts.count >= 2 ? String(parts[1].prefix(8)) : ""
+        let msg = parts.count >= 3 ? String(parts[2]) : entry
+        let color: Color = msg.contains("WARN") ? NyxelPalette.warning
+            : msg.contains("ERROR") ? Color.red
+            : msg.contains("exitoso") || msg.contains("ACTIVA") || msg.contains("SUPPORTED") ? NyxelPalette.success
+            : Color.white.opacity(0.7)
+        return HStack(alignment: .top, spacing: 6) {
+            Text(time)
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(Color.white.opacity(0.35))
+                .frame(width: 55, alignment: .leading)
+            Text(msg)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func estadoRow(_ label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.5))
+            Spacer()
+            Text(value)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
     }
 }
 

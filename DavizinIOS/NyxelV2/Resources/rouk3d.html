@@ -442,10 +442,10 @@
     <!-- GUI minimal: topbar LIVE/CHARACTER, mnav dots, zone label y fbar
          removidos para que el hero quede puro personaje + chips + mini holo. -->
 
-    <button class="zchip cTL" data-zone="head"   onclick="selectZoneByName(this,'head')"><span class="dot">⌖</span>Cabeza<span class="ar">›</span></button>
-    <button class="zchip cTR" data-zone="drag"   onclick="selectZoneByName(this,'drag')"><span class="dot">⌖</span>Drag · Cabeza<span class="ar">›</span></button>
-    <button class="zchip cMR" data-zone="cuello" onclick="selectZoneByName(this,'cuello')"><span class="dot">⌖</span>Cuello<span class="ar">›</span></button>
-    <button class="zchip cBL" data-zone="pecho"  onclick="selectZoneByName(this,'pecho')"><span class="dot">⌖</span>Pecho<span class="ar">›</span></button>
+    <button class="zchip cTL" id="chip_head"   data-zone="head"   onclick="selectZoneByName(this,'head')"   style="display:none"><span class="dot">⌖</span>Cabeza<span class="ar">›</span></button>
+    <button class="zchip cTR" id="chip_drag"   data-zone="drag"   onclick="selectZoneByName(this,'drag')"   style="display:none"><span class="dot">⌖</span>Drag · Cabeza<span class="ar">›</span></button>
+    <button class="zchip cMR" id="chip_cuello" data-zone="cuello" onclick="selectZoneByName(this,'cuello')" style="display:none"><span class="dot">⌖</span>Cuello<span class="ar">›</span></button>
+    <button class="zchip cBL" id="chip_pecho"  data-zone="pecho"  onclick="selectZoneByName(this,'pecho')"  style="display:none"><span class="dot">⌖</span>Pecho<span class="ar">›</span></button>
 
     <!-- Mini preview del holograma — pegada DEBAJO del chip CUELLO (cMR),
          estilo Kernal / Apple TV. Es el selector interactivo: tap para
@@ -721,6 +721,7 @@
 <script>
 (function(){
   var ZLABEL={cuello:'CUELLO',pecho:'PECHO',head:'CABEZA',drag:'DRAG'};
+  var CHIP_MAP={head:'chip_head',drag:'chip_drag',cuello:'chip_cuello',pecho:'chip_pecho'};
   function detectZone(name){var s=(name||'').toLowerCase();
     if(/drag/.test(s))return 'drag';
     if(/cuello|neck/.test(s))return 'cuello';
@@ -734,6 +735,29 @@
     {n:'Neck Shot',d:'Mira al cuello',zone:'cuello'},
     {n:'Chest Shot',d:'Mira al pecho',zone:'pecho'}
   ];
+
+  window.NYXEL_setModes=function(modes){
+    Object.keys(CHIP_MAP).forEach(function(z){
+      var el=document.getElementById(CHIP_MAP[z]);
+      if(el)el.style.display='none';
+    });
+    if(!modes||!modes.length)return;
+    var first=null;
+    modes.forEach(function(m){
+      var zone=m.id||detectZone(m.label||'');
+      var chipId=CHIP_MAP[zone];
+      if(!chipId)return;
+      var el=document.getElementById(chipId);
+      if(!el)return;
+      if(m.label){el.childNodes[1].textContent=m.label;}
+      el.style.display='';
+      if(!first)first=zone;
+    });
+    if(first&&window.selectZoneByName){
+      var el=document.getElementById(CHIP_MAP[first]);
+      if(el)selectZoneByName(el,first);
+    }
+  };
 
   // SVG inline tipo grafiti holográfico (gradientes + glow) — se usa como
   // demo cuando Swift aún no ha mandado la lista real de hologramas. Cada
