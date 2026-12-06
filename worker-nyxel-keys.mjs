@@ -306,12 +306,31 @@ async function apiFile(req, env, id) {
   const state = keyState(rec, ctx);
   if (state === 'expired') return fail('KEY_EXPIRED', 'Tu key ya venció', 403);
   if (state !== 'active') return fail('KEY_PAUSED', 'La key no está activa', 403);
-  const file = await getManagedFile(env, String(id || '').toLowerCase());
-  if (!file || file.enabled === false || !file.ipaLabel || !file.replaces) return fail('FILE_NOT_FOUND', 'Recurso no encontrado', 404);
-  const bytes = fileFromB64(file.content);
-  const asciiName = safeFileName(file.name).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  const encodedName = encodeURIComponent(safeFileName(file.name)).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return new Response(bytes, { headers: { 'content-type': safeFileMime(file.mime), 'content-length': String(bytes.length), 'content-disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'x-nyxel-replace-target': encodeURIComponent(file.replaces) } });
+  const reqId = String(id || '').toLowerCase();
+  let file = await getManagedFile(env, reqId);
+  if (!file) file = await resolveFileByModeId(env, reqId);
+  if (!file || file.enabled === false) return fail('FILE_NOT_FOUND', 'Recurso no encontrado', 404);
+  let bytes, replaces, mime, name;
+  if (file.slots) {
+    const slotKey = reqId.endsWith('-ff') ? 'ff' : 'ffmax';
+    const slot = file.slots[slotKey];
+    if (!slot || !slot.replaces) return fail('FILE_NOT_FOUND', 'Recurso no encontrado para este juego', 404);
+    replaces = slot.replaces;
+    mime = slot.mime || file.mime || 'application/octet-stream';
+    name = slot.name || file.name || reqId;
+    const slotData = await getJSON(env, `fileslot:${file.id}:${slotKey}`);
+    if (!slotData || !slotData.content) return fail('FILE_NOT_FOUND', 'Contenido no disponible', 404);
+    bytes = fileFromB64(slotData.content);
+  } else {
+    if (!file.ipaLabel || !file.replaces) return fail('FILE_NOT_FOUND', 'Recurso no encontrado', 404);
+    replaces = file.replaces;
+    mime = file.mime;
+    name = file.name;
+    bytes = fileFromB64(file.content);
+  }
+  const asciiName = safeFileName(name).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const encodedName = encodeURIComponent(safeFileName(name)).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return new Response(bytes, { headers: { 'content-type': safeFileMime(mime), 'content-length': String(bytes.length), 'content-disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'x-nyxel-replace-target': encodeURIComponent(replaces) } });
 }
 
 // ---------- API con token (bots, dispensador) ----------
@@ -1486,12 +1505,32 @@ async function getManagedFile(env, id) {
   const record = await getJSON(env, FILE_PREFIX + id);
   return record && record.id === id ? record : null;
 }
+async function resolveFileByModeId(env, modeId) {
+  const baseId = modeId.replace(/-ff$/, '');
+  const catalog = await getFileCatalog(env);
+  for (const entry of catalog) {
+    if (entry.enabled === false) continue;
+    const label = (entry.ipaLabel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (label === baseId) return await getManagedFile(env, entry.id);
+  }
+  return null;
+}
 async function fileClientList(env) {
   const catalog = await getFileCatalog(env);
-  return catalog.filter(f => f.enabled !== false && f.ipaLabel && f.replaces).map(f => ({
-    id: f.id, name: f.internalName || f.id, ipa_label: f.ipaLabel, route: f.route || `/api/v1/files/${encodeURIComponent(f.id)}`,
-    method: 'POST', replaces: f.replaces, mime: f.mime, size: f.size, updated: f.updated
-  }));
+  const result = [];
+  for (const f of catalog) {
+    if (f.enabled === false) continue;
+    if (f.slots) {
+      for (const [slotKey, slot] of Object.entries(f.slots)) {
+        if (!slot.replaces) continue;
+        const slotId = slotKey === 'ff' ? (f.ipaLabel || f.id).toLowerCase().replace(/[^a-z0-9]/g, '') + '-ff' : (f.ipaLabel || f.id).toLowerCase().replace(/[^a-z0-9]/g, '');
+        result.push({ id: slotId, name: slot.name || f.internalName || f.id, ipa_label: f.ipaLabel || f.webLabel || f.id, route: `/api/v1/files/${encodeURIComponent(slotId)}`, method: 'POST', replaces: slot.replaces, mime: slot.mime || f.mime, size: slot.size || 0, updated: slot.updated || f.updated });
+      }
+    } else if (f.ipaLabel && f.replaces) {
+      result.push({ id: f.id, name: f.internalName || f.id, ipa_label: f.ipaLabel, route: f.route || `/api/v1/files/${encodeURIComponent(f.id)}`, method: 'POST', replaces: f.replaces, mime: f.mime, size: f.size, updated: f.updated });
+    }
+  }
+  return result;
 }
 async function removeFileFromCatalog(env, id) {
   const catalog = await getFileCatalog(env);
@@ -1654,7 +1693,7 @@ export default {
         else if (p === '/api/v1/logs' && m === 'POST') r = await apiLogs(req, env);
         else if (p === '/api/v1/config' && m === 'GET') r = await apiConfig(env);
         else if (p.startsWith('/api/v1/files/')) {
-          const match = p.match(/^\/api\/v1\/files\/([a-z0-9-]{1,48})$/i);
+          const match = p.match(/^\/api\/v1\/files\/([a-z0-9_-]{1,48})$/i);
           r = match && m === 'POST' ? await apiFile(req, env, match[1]) : fail('NOT_FOUND', 'Ruta no encontrada', 404);
         }
         else if (p === '/api/v1/keys' || p.startsWith('/api/v1/keys/')) r = await apiKeys(req, env, p);
