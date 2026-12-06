@@ -194,24 +194,7 @@ class InjectorService {
             patch: deviceVersion.patch,
             build: NyxelSupportPolicy.currentBuild
         )
-        if pairingRequired {
-            guard NixelAirLiftFileChannel.isAvailable else {
-                return ContainerWriteError(
-                    airliftNote: "iOS 27 requiere un registro de pairing y túnel AirLift activos",
-                    directError: NSError(domain: "Davizin", code: -27, userInfo: [
-                        NSLocalizedDescriptionKey: "No hay un canal AirLift disponible para iOS 27."
-                    ])
-                )
-            }
-            switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
-            case .success:
-                return nil
-            case .failure(let error):
-                let note = "AirLift falló: \(error.message)"
-                NyxelActivityLog.record("AirLift write falló (\(relPath)): \(error.message)")
-                return ContainerWriteError(airliftNote: note, directError: error)
-            }
-        }
+        NyxelActivityLog.record("DIAG writeToContainer relPath=\(relPath) pairingRequired=\(pairingRequired) airLiftAvailable=\(NixelAirLiftFileChannel.isAvailable)")
 
         let handleRoot = DavizinGrantContainerAccess(container)
         let handleDir = DavizinGrantContainerAccess(parentDir)
@@ -222,38 +205,53 @@ class InjectorService {
             DavizinReleaseContainerGrant(handleRoot)
         }
 
+        if handleFile >= 0 || handleDir >= 0 || handleRoot >= 0 {
+            NyxelActivityLog.record("DIAG iOS 27+ probe sin VPN para \(relPath) container=\(container)")
+            let url = URL(fileURLWithPath: fullPath)
+            do {
+                try FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
+            } catch {}
+            do {
+                try data.write(to: url, options: [])
+                let verified = (try? Data(contentsOf: url))?.count == data.count
+                NyxelActivityLog.record("DIAG iOS 27+ probe write \(verified ? "VERIFIED OK" : "UNVERIFIED") bytes=\(data.count)")
+                if verified { return nil }
+            } catch {
+                NyxelActivityLog.record("DIAG iOS 27+ probe write failed: \(error.localizedDescription)")
+            }
+        }
+
+        if !pairingRequired {
+            let url = URL(fileURLWithPath: fullPath)
+            do {
+                try data.write(to: url, options: [])
+                return nil
+            } catch {
+                do {
+                    try data.write(to: url, options: .atomic)
+                    return nil
+                } catch let atomicError {
+                    NyxelActivityLog.record("DIAG direct write failed: \(atomicError.localizedDescription)")
+                }
+            }
+        }
+
         var airliftNote = "AirLift: sin registro de pairing guardado"
         if NixelAirLiftFileChannel.isAvailable {
             switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
             case .success: return nil
             case .failure(let error):
                 airliftNote = "AirLift falló: \(error.message)"
-                NyxelActivityLog.record("AirLift write falló (\(relPath)): \(error.message); usando método directo")
-                if pairingRequired {
-                    return ContainerWriteError(airliftNote: airliftNote, directError: error)
-                }
+                NyxelActivityLog.record("AirLift write falló (\(relPath)): \(error.message)")
             }
-        } else if pairingRequired {
-            return ContainerWriteError(
-                airliftNote: "iOS 27 requiere un registro de pairing y túnel AirLift activos",
-                directError: NSError(domain: "Davizin", code: -27, userInfo: [
-                    NSLocalizedDescriptionKey: "No hay un canal AirLift disponible para iOS 27."
-                ])
-            )
         }
 
-        let url = URL(fileURLWithPath: fullPath)
-        do {
-            try data.write(to: url, options: [])
-            return nil
-        } catch {
-            do {
-                try data.write(to: url, options: .atomic)
-                return nil
-            } catch let atomicError {
-                return ContainerWriteError(airliftNote: airliftNote, directError: atomicError)
-            }
-        }
+        return ContainerWriteError(
+            airliftNote: airliftNote,
+            directError: NSError(domain: "Davizin", code: -27, userInfo: [
+                NSLocalizedDescriptionKey: "No se pudo escribir el archivo."
+            ])
+        )
     }
 
     private static func readFromContainer(
@@ -273,23 +271,6 @@ class InjectorService {
             build: NyxelSupportPolicy.currentBuild
         )
         NyxelActivityLog.record("DIAG original read requested bundleID=\(bundleID) relativePath=\(relPath) pairingRequired=\(pairingRequired)")
-        if pairingRequired {
-            guard NixelAirLiftFileChannel.isAvailable else {
-                let detail = "AirLift read omitido: falta pairing requerido"
-                NyxelActivityLog.record("DIAG \(detail)")
-                onFailure?(detail)
-                return nil
-            }
-            switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
-            case .success(let data):
-                NyxelActivityLog.record("DIAG original read succeeded bytes=\(data.count)")
-                return data
-            case .failure(let error):
-                NyxelActivityLog.record("DIAG original read failed relativePath=\(relPath) detail=\(error.message)")
-                onFailure?(error.message)
-                return nil
-            }
-        }
 
         let handleRoot = DavizinGrantContainerAccess(container)
         let handleDir = DavizinGrantContainerAccess(parentDir)
@@ -300,23 +281,41 @@ class InjectorService {
             DavizinReleaseContainerGrant(handleRoot)
         }
 
-        if NixelAirLiftFileChannel.isAvailable {
-            if case .success(let data) = NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
+        if pairingRequired && (handleFile >= 0 || handleDir >= 0 || handleRoot >= 0) {
+            NyxelActivityLog.record("DIAG iOS 27+ bad_query read directo para \(relPath)")
+            do {
+                let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
+                NyxelActivityLog.record("DIAG iOS 27+ bad_query read OK bytes=\(data.count)")
                 return data
+            } catch {
+                NyxelActivityLog.record("DIAG iOS 27+ bad_query read failed: \(error.localizedDescription)")
             }
-            if pairingRequired { return nil }
-        } else if pairingRequired {
-            return nil
         }
-        do {
-            let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
-            NyxelActivityLog.record("DIAG original direct read succeeded bytes=\(data.count)")
-            return data
-        } catch {
-            NyxelActivityLog.record("DIAG original direct read failed: \(error.localizedDescription)")
-            onFailure?(error.localizedDescription)
-            return nil
+
+        if !pairingRequired {
+            do {
+                let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
+                NyxelActivityLog.record("DIAG original direct read succeeded bytes=\(data.count)")
+                return data
+            } catch {
+                NyxelActivityLog.record("DIAG original direct read failed: \(error.localizedDescription)")
+            }
         }
+
+        if NixelAirLiftFileChannel.isAvailable {
+            switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
+            case .success(let data):
+                NyxelActivityLog.record("DIAG AirLift read succeeded bytes=\(data.count)")
+                return data
+            case .failure(let error):
+                NyxelActivityLog.record("DIAG AirLift read failed: \(error.message)")
+                onFailure?(error.message)
+                return nil
+            }
+        }
+
+        onFailure?("Sin canal de lectura disponible")
+        return nil
     }
 
     /// Comprueba si el bundle está instalado y accesible en el sistema verificado.
@@ -539,12 +538,15 @@ class InjectorService {
         var mcmErr: String?
         let container: String
         if requiresPairingTransportOnCurrentDevice() {
-            if NixelAirLiftFileChannel.isAvailable {
+            if let discovered = Self.discoverContainerPath(bundleID) {
+                container = discovered
+                sendErrorNotification("OK", "Acceso al juego establecido")
+            } else if NixelAirLiftFileChannel.isAvailable {
                 container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
                 sendErrorNotification("OK", "Canal AirLift activo")
             } else {
-                sendErrorNotification("Error", "AirLift no disponible")
-                return InjectorResult(success: false, message: "No hay canal AirLift disponible. Verifica la conexión.")
+                sendErrorNotification("Error", "No se encontró el juego")
+                return InjectorResult(success: false, message: "No se encontró el contenedor del juego. Verifica que esté instalado.")
             }
         } else if let mcmContainer = Self.getContainerPathWithTimeout(bundleID: bundleID, timeout: 10, error: &mcmErr) {
             container = mcmContainer
@@ -707,12 +709,15 @@ class InjectorService {
         var mcmErr: NSString?
         let container: String
         if requiresPairingTransportOnCurrentDevice() {
-            if NixelAirLiftFileChannel.isAvailable {
+            if let discovered = Self.discoverContainerPath(bundleID) {
+                container = discovered
+                NyxelActivityLog.record("uninject: Discovery directo")
+            } else if NixelAirLiftFileChannel.isAvailable {
                 container = "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT"
-                NyxelActivityLog.record("uninject: AirLift directo")
+                NyxelActivityLog.record("uninject: AirLift fallback")
             } else {
                 return InjectorResult(success: false,
-                    message: "No hay canal AirLift disponible. Verifica la conexión.")
+                    message: "No se encontró el contenedor del juego. Verifica que esté instalado.")
             }
         } else if let mcmContainer = DavizinGetContainerPath(bundleID, &mcmErr) {
             container = mcmContainer
@@ -831,25 +836,32 @@ class InjectorService {
 	/// contenedor de Free Fire (MAX o normal) via MCM. No inyecta nada.
 	/// Intenta verificar si un bundle está instalado enumerando containers
 	private static func isBundleInstalledViaEnumeration(_ bundleID: String) -> Bool {
+		return discoverContainerPath(bundleID) != nil
+	}
+
+	private static var containerCache: [String: String] = [:]
+
+	private static func discoverContainerPath(_ bundleID: String) -> String? {
+		if let cached = containerCache[bundleID] {
+			NyxelActivityLog.record("DIAG container from cache: \(cached)")
+			return cached
+		}
 		let fm = FileManager.default
 		let appDataRoot = "/var/mobile/Containers/Data/Application"
-
-		guard fm.fileExists(atPath: appDataRoot) else { return false }
-
-		do {
-			let containers = try fm.contentsOfDirectory(atPath: appDataRoot)
-			for containerDir in containers {
-				let metadataPath = "\(appDataRoot)/\(containerDir)/.com.apple.mobile_container_manager.metadata.plist"
-				if let metadata = NSDictionary(contentsOfFile: metadataPath),
-				   let bid = metadata["MCMMetadataIdentifier"] as? String,
-				   bid == bundleID {
-					return true
-				}
+		guard fm.fileExists(atPath: appDataRoot) else { return nil }
+		guard let containers = try? fm.contentsOfDirectory(atPath: appDataRoot) else { return nil }
+		for containerDir in containers {
+			let metadataPath = "\(appDataRoot)/\(containerDir)/.com.apple.mobile_container_manager.metadata.plist"
+			if let metadata = NSDictionary(contentsOfFile: metadataPath),
+			   let bid = metadata["MCMMetadataIdentifier"] as? String,
+			   bid == bundleID {
+				let path = "\(appDataRoot)/\(containerDir)"
+				containerCache[bundleID] = path
+				NyxelActivityLog.record("DIAG container via Discovery (fast): \(path)")
+				return path
 			}
-		} catch {
-			return false
 		}
-		return false
+		return nil
 	}
 
 	static func checkCompatibility() -> Compat {

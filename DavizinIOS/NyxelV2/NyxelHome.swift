@@ -93,6 +93,11 @@ struct NyxelHome: View {
         }
         .onAppear {
             if !envConfirmed { showEnvPrompt = true }
+            let env = NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax
+            let bridgeGame: DavizinGame = env == .ffMax ? .freeFireMax : .freeFire
+            if NyxelV2Bridge.shared.selectedGame != bridgeGame {
+                NyxelV2Bridge.shared.setGame(bridgeGame)
+            }
             if NyxelLicense.shared.shouldShowExpiryWarning() {
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
                     showExpiryToast = true
@@ -344,6 +349,7 @@ private struct NyxelHomeTopBar: View {
     var onLogout: () -> Void
     var onSettings: () -> Void = {}
     var onShortcuts: () -> Void = {}
+    @ObservedObject private var bridge = NyxelV2Bridge.shared
     @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
 
     private var gameEnv: NyxelGameEnv {
@@ -459,12 +465,14 @@ private struct NyxelHomeTopBar: View {
         Menu {
             Button {
                 gameEnvRaw = NyxelGameEnv.ffMax.rawValue
+                bridge.setGame(.freeFireMax)
                 NyxelLogStore.shared.append(.info, "Entorno seleccionado: Free Fire Max")
             } label: {
                 Label("Free Fire Max", systemImage: gameEnv == .ffMax ? "checkmark" : "gamecontroller")
             }
             Button {
                 gameEnvRaw = NyxelGameEnv.ffNormal.rawValue
+                bridge.setGame(.freeFire)
                 NyxelLogStore.shared.append(.info, "Entorno seleccionado: Free Fire")
             } label: {
                 Label("Free Fire", systemImage: gameEnv == .ffNormal ? "checkmark" : "gamecontroller")
