@@ -315,12 +315,19 @@ class InjectorService {
     }
 
     /// Comprueba si el bundle está instalado y accesible en el sistema verificado.
-    /// Esta función solo informa el estado; no modifica archivos ni intenta inyectar.
+    /// Primero intenta localizar el contenedor MCM/AirLift; si no se puede
+    /// (entitlement ausente, sandbox), usa canOpenURL como fallback.
     static func isBundleAvailable(for game: DavizinGame) -> Bool {
         guard NyxelSupportPolicy.isCurrentSystemSupported else { return false }
         var error: NSString?
-        guard let container = DavizinGetContainerPath(bundleID(for: game), &error) else { return false }
-        return FileManager.default.fileExists(atPath: container)
+        if let container = DavizinGetContainerPath(bundleID(for: game), &error),
+           FileManager.default.fileExists(atPath: container) {
+            return true
+        }
+        for scheme in game.urlSchemes {
+            if UIApplication.shared.canOpenURL(scheme) { return true }
+        }
+        return false
     }
 
     /// Ruta del Worker para cada modo y juego (descarga desde KV).

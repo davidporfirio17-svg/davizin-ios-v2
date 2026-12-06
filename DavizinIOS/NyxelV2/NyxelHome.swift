@@ -529,9 +529,16 @@ private struct NyxelManualButtons: View {
             actionPill(label: "LIMPIAR", icon: "trash.fill", primary: false, enabled: true) {
                 HapticsService.light()
                 SoundService.shared.playClick()
-                NyxelLogStore.shared.append(.info, "LIMPIAR · asset restaurado (simulado)")
-                NyxelNotify.deactivated()
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
+                NyxelLogStore.shared.append(.info, "LIMPIAR · iniciando limpieza")
+                NyxelV2Bridge.shared.clean { success, message in
+                    if success {
+                        NyxelLogStore.shared.append(.info, "LIMPIAR · OK: \(message)")
+                        NyxelNotify.deactivated()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
+                    } else {
+                        NyxelLogStore.shared.append(.error, "LIMPIAR · FAIL: \(message)")
+                    }
+                }
             }
         }
         .padding(.vertical, 2)
@@ -1414,8 +1421,15 @@ private struct NyxelShortcutsCard: View {
                 shortcut(icon: "trash.fill", label: "Limpiar") {
                     HapticsService.light()
                     SoundService.shared.playClick()
-                    NyxelLogStore.shared.append(.info, "LIMPIAR (atajo) · asset restaurado (simulado)")
-                    NyxelNotify.deactivated()
+                    NyxelLogStore.shared.append(.info, "LIMPIAR (atajo) · iniciando")
+                    NyxelV2Bridge.shared.clean { success, message in
+                        if success {
+                            NyxelLogStore.shared.append(.info, "LIMPIAR · OK: \(message)")
+                            NyxelNotify.deactivated()
+                        } else {
+                            NyxelLogStore.shared.append(.error, "LIMPIAR · FAIL: \(message)")
+                        }
+                    }
                 }
                 shortcut(icon: "gamecontroller.fill", label: "Abrir \(gameEnv == .ffMax ? "Max" : "FF")") {
                     HapticsService.light()

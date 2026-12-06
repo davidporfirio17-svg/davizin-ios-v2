@@ -22,11 +22,7 @@ final class NyxelLogStore: ObservableObject {
         }
     }
 
-    @Published private(set) var entries: [Entry] = [
-        Entry(date: Date(), level: .info, text: "Sesión iniciada · licencia ACTIVA"),
-        Entry(date: Date(), level: .info, text: "Dispositivo marcado SUPPORTED"),
-        Entry(date: Date(), level: .warn, text: "Motor NX-v2 en modo simulador (sin inyección)")
-    ]
+    @Published private(set) var entries: [Entry] = []
 
     private init() {}
 
