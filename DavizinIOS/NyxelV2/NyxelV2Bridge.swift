@@ -15,7 +15,9 @@ final class NyxelV2Bridge: ObservableObject {
     @Published var operationState: NyxelV2OperationState = .idle
     @Published var isInjected: Bool = false
     @Published var modesVersion: Int = 0
+    @Published var isAutoLogging: Bool = false
 
+    private static let savedKeyUD = "dz_session_key"
     private var countdownTimer: Timer?
     private var operationInFlight = false
 
@@ -26,6 +28,20 @@ final class NyxelV2Bridge: ObservableObject {
         }
         if let m = UserDefaults.standard.string(forKey: "dz_last_mode") {
             selectedMode = DavizinModeCatalog.mode(id: m)
+        }
+        attemptAutoLogin()
+    }
+
+    private func attemptAutoLogin() {
+        guard let saved = UserDefaults.standard.string(forKey: Self.savedKeyUD),
+              !saved.isEmpty else { return }
+        isAutoLogging = true
+        login(key: saved) { [weak self] success, _ in
+            guard let self else { return }
+            self.isAutoLogging = false
+            if !success {
+                UserDefaults.standard.removeObject(forKey: Self.savedKeyUD)
+            }
         }
     }
 
@@ -46,6 +62,7 @@ final class NyxelV2Bridge: ObservableObject {
                     self.sessionHWID = KeyValidator.getDeviceHWID()
                     self.remainingSeconds = remaining
                     self.isLoggedIn = true
+                    UserDefaults.standard.set(upperKey, forKey: Self.savedKeyUD)
 
                     NyxelAuthorizationState.shared.bind(
                         key: upperKey,
@@ -87,6 +104,7 @@ final class NyxelV2Bridge: ObservableObject {
         selectedMode = nil
         isInjected = false
         operationState = .idle
+        UserDefaults.standard.removeObject(forKey: Self.savedKeyUD)
         KeyValidator.clearSession()
         NyxelAuthorizationState.shared.clear()
         NyxelCleanupFlow.finishCycle()

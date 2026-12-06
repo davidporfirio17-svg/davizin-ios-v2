@@ -31,7 +31,6 @@ class AppState: ObservableObject {
     private var countdownTimer: Timer?
     
     init() {
-        // NO cargar key automáticamente - SIEMPRE pedir
         isAuthenticated = false
         currentKey = ""
         checkInjectionStatus()
@@ -44,7 +43,7 @@ class AppState: ObservableObject {
     func saveKey(_ key: String, expirationMs: Int64) {
         currentKey = key
         expirationTime = expirationMs
-        // NO guardar en UserDefaults - se pide siempre
+        UserDefaults.standard.set(key, forKey: "dz_session_key")
         isAuthenticated = true
         startCountdown()
     }
@@ -59,7 +58,7 @@ class AppState: ObservableObject {
         remainingSeconds = 0
         isExpired = false
         stopCountdown()
-        // NO limpiar UserDefaults - se pide fresh key siempre
+        UserDefaults.standard.removeObject(forKey: "dz_session_key")
     }
     
     func startCountdown() {

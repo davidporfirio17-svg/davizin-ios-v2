@@ -49,6 +49,13 @@ struct NyxelApp: View {
                     uidff = ""
                     step = .license
                 })
+            } else if bridge.isAutoLogging {
+                VStack(spacing: 16) {
+                    ProgressView().scaleEffect(1.2).tint(.white)
+                    Text("Restaurando sesión...")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(NyxelPalette.textSecondary)
+                }
             } else {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 24) {
@@ -65,14 +72,21 @@ struct NyxelApp: View {
             }
         }
         .onAppear {
-            if bridge.isLoggedIn && !license.isEmpty {
+            if bridge.isLoggedIn {
                 step = .home
+            } else if bridge.isAutoLogging {
+                // wait for auto-login to finish
             } else if !license.isEmpty && !udid.isEmpty {
                 isValidating = true
                 bridge.login(key: license) { success, _ in
                     isValidating = false
                     if success { step = .home }
                 }
+            }
+        }
+        .onReceive(bridge.$isLoggedIn) { loggedIn in
+            if loggedIn && step != .home {
+                step = .home
             }
         }
     }
