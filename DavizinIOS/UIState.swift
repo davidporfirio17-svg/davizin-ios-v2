@@ -16,7 +16,7 @@ enum DavizinGame: String, CaseIterable {
     var urlSchemes: [URL] {
         switch self {
         case .freeFireMax: return ["freefiremax://"].compactMap(URL.init(string:))
-        case .freeFire:    return ["freefireth://"].compactMap(URL.init(string:))
+        case .freeFire:    return ["freefireth://", "freefire://"].compactMap(URL.init(string:))
         }
     }
 }
