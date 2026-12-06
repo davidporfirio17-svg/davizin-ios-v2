@@ -129,7 +129,7 @@ async function putUdid(env, udid, u) {
   await putJSON(env, UP + udid, u, { metadata: { s: u.status, k: u.key || '', m: clip(u.model, 30), c: u.created || 0, l: u.lastSeen || 0 } });
 }
 async function ev(env, type, detail) {
-  await putJSON(env, LOGP + rev(), { type, detail: clip(detail, 300), ts: now() }, { expirationTtl: 15 * 86400 });
+  await putJSON(env, LOGP + rev(), { type, detail: clip(detail, 300), ts: now() }, { expirationTtl: 15 * 86400, metadata: { y: type, t: now() } });
 }
 async function hit(env, id, limit, win) {
   const k = RLP + id, c = parseInt(await env.KEYS.get(k) || '0', 10) + 1;
@@ -170,7 +170,7 @@ function noticeOf(cfg) {
 function makeKeyRecord(k, secs, o = {}) {
   return {
     key: k, days: Math.floor(secs / 86400), durationSeconds: secs, created: now(), activated: 0, hwid: '', udid: '', paused: false,
-    note: clip(o.note, 80), vendor: clip(o.vendor, 40), device: {}, uses: 0, trial: !!o.trial, price: Math.max(0, +o.price || 0),
+    note: clip(o.note, 80), client: clip(o.client, 80), base: secs, vendor: clip(o.vendor, 40), device: {}, uses: 0, trial: !!o.trial, price: Math.max(0, +o.price || 0),
     soldBy: o.soldBy || o.vendor || 'admin', keyType: 'v2', ...(o.extra || {}),
     hist: [[now(), clip(o.soldBy || o.vendor || 'admin', 40), `Creada · ${secs ? fmtDur(secs) : 'permanente'}`]]
   };
@@ -206,12 +206,23 @@ async function apiLogin(req, env, ctxw) {
   if (st === 'expired') return fail('KEY_EXPIRED', 'Tu key ya venció');
   if (cfg.pauseAll.on) return fail('KEY_PAUSED', 'Las keys están pausadas por un momento. Tu tiempo no corre.');
   if (st === 'paused') return fail('KEY_PAUSED', 'Key pausada. Tu tiempo no corre. Contacta a soporte.');
-  if (rec.udid && rec.udid !== udid ) return fail('KEY_OTHER_DEVICE', 'Esta key ya está vinculada a otro dispositivo');
-
   const t = ctx.t;
+  let u = await getJSON(env, UP + udid);
+  if (u?.status === 'blocked') return fail('UDID_BLOCKED', 'Este dispositivo está bloqueado', 403, { udid_status: 'blocked' });
+  if (rec.udid && rec.udid !== udid) {
+    const sh = rec.shared || {};
+    if (sh.u !== udid || t - (sh.t || 0) > HOUR) {
+      const nuevo = sh.u !== udid;
+      rec.shared = { n: (sh.n || 0) + 1, u: udid, t };
+      addHist(rec, 'app', `Intentaron usarla en otro iPhone · ${udid.slice(0, 8)}…`, t);
+      await putJSON(env, KP + key, rec);
+      if (nuevo) await ev(env, 'compartida', `${key} · intento desde ${udid} (vinculada a ${rec.udid})`);
+    }
+    return fail('KEY_OTHER_DEVICE', 'Esta key ya está vinculada a otro dispositivo');
+  }
+
   const info = { model: clip(b.model, 40), ios: clip(b.ios, 20), build: clip(b.build, 20) };
   const hwid = clip(String(b.hwid ?? '').replace(/[^A-Za-z0-9-]/g, ''), 64);
-  let u = await getJSON(env, UP + udid);
   if (!u) {
     u = { status: 'pending', created: t, lastSeen: t, key, ...info };
     await putUdid(env, udid, u);
@@ -300,7 +311,7 @@ async function apiKeys(req, env, p) {
       vend = ctx.vendors[tok.vendor];
       if (vend.credits != null && vend.credits < count) return fail('NO_CREDITS', `Créditos insuficientes (quedan ${vend.credits})`, 402);
     }
-    const keys = await createKeys(env, count, secs, { note: b.note, vendor: tok.vendor || clip(b.vendor, 40), trial: !!b.trial, price: b.price, soldBy: tok.vendor || 'api:' + tok.name });
+    const keys = await createKeys(env, count, secs, { note: b.note, client: b.client, vendor: tok.vendor || clip(b.vendor, 40), trial: !!b.trial, price: b.price, soldBy: tok.vendor || 'api:' + tok.name });
     if (vend && vend.credits != null) { vend.credits -= count; await putJSON(env, VP + tok.vendor, vend); }
     await ev(env, 'api', `${tok.name} creó ${count} key(s) · ${secs ? fmtDur(secs) : 'permanente'}`);
     return json({ success: true, keys });
@@ -400,6 +411,68 @@ async function checkAdminPw(env, pw) {
   return !!env.ADMIN_PASSWORD && (await hmac(env.SESSION_SECRET, 'pw' + pw)) === (await hmac(env.SESSION_SECRET, 'pw' + env.ADMIN_PASSWORD));
 }
 
+// ---------- Verificación en 2 pasos (TOTP, solo admin) ----------
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32dec(s) { let bits = 0, val = 0; const out = []; for (const c of String(s).toUpperCase()) { const i = B32.indexOf(c); if (i < 0) continue; val = ((val << 5) | i) & 0xffff; bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return new Uint8Array(out); }
+function b32enc(u8) { let bits = 0, val = 0, s = ''; for (const b of u8) { val = ((val << 8) | b) & 0xffff; bits += 8; while (bits >= 5) { s += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) s += B32[(val << (5 - bits)) & 31]; return s; }
+async function totpAt(secret, step) {
+  const k = await crypto.subtle.importKey('raw', b32dec(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const msg = new Uint8Array(8); let x = step; for (let i = 7; i >= 0; i--) { msg[i] = x & 255; x = Math.floor(x / 256); }
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', k, msg)), o = h[19] & 15;
+  return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0');
+}
+// Regresa el paso de tiempo que coincide (para evitar reusar el mismo código) o null.
+async function totpCheck(secret, code, lastStep = 0) {
+  code = String(code || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(code)) return null;
+  const st = Math.floor(now() / 30000);
+  for (const s of [st, st - 1, st + 1]) if (s > lastStep && await totpAt(secret, s) === code) return s;
+  return null;
+}
+// Revisa el segundo paso del admin. Acepta código de la app o un código de respaldo (de un solo uso).
+async function adminSecondStep(env, o, code) {
+  const tf = o?.tfa;
+  if (!tf?.on) return true;
+  const c = String(code || '').trim();
+  const st = await totpCheck(tf.secret, c, tf.last || 0);
+  if (st) { tf.last = st; await putJSON(env, APW, o); return true; }
+  const norm = c.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (norm.length === 10) {
+    const h = await sha256hex('rc:' + norm), i = (tf.rec || []).indexOf(h);
+    if (i >= 0) { tf.rec.splice(i, 1); await putJSON(env, APW, o); await ev(env, 'acceso', `Admin usó un código de respaldo (quedan ${tf.rec.length})`); return true; }
+  }
+  return false;
+}
+async function doTfa(req, env, me) {
+  const g = await form(req), a = g('a'), o = await getJSON(env, APW) || {};
+  if (a === 'start') {
+    if (o.tfa?.on) return back('/cuenta', 'Ya está activado', 1);
+    o.tfaPending = b32enc(crypto.getRandomValues(new Uint8Array(20)));
+    await putJSON(env, APW, o);
+    return redirect('/cuenta?tfa=1');
+  }
+  if (a === 'confirm') {
+    if (!o.tfaPending) return back('/cuenta', 'Empieza de nuevo', 1);
+    const st = await totpCheck(o.tfaPending, g('code'));
+    if (!st) return redirect('/cuenta?tfa=1&err=' + encodeURIComponent('Código incorrecto. Revisa que la hora de tu celular sea automática.'));
+    const codes = Array.from({ length: 8 }, () => rand(10));
+    o.tfa = { on: true, secret: o.tfaPending, last: st, rec: await Promise.all(codes.map(c => sha256hex('rc:' + c))), at: now() };
+    delete o.tfaPending;
+    await putJSON(env, APW, o);
+    await ev(env, 'acceso', 'Admin activó la verificación en 2 pasos');
+    return viewCuenta(env, me, new URL('https://x/cuenta?ok=' + encodeURIComponent('Verificación en 2 pasos activada')), codes);
+  }
+  if (a === 'off') {
+    if (!await checkAdminPw(env, g('cur'))) return back('/cuenta', 'La contraseña no es correcta', 1);
+    if (!await adminSecondStep(env, o, g('code'))) return back('/cuenta', 'Código incorrecto', 1);
+    delete o.tfa; delete o.tfaPending;
+    await putJSON(env, APW, o);
+    await ev(env, 'acceso', 'Admin desactivó la verificación en 2 pasos');
+    return back('/cuenta', 'Verificación en 2 pasos desactivada');
+  }
+  return back('/cuenta', 'Acción no válida', 1);
+}
+
 // ---------- Vistas ----------
 const html = (b, s = 200, h = {}) => new Response(b, { status: s, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin', ...h } });
 const brand = () => `<div class="brand"><span class="logo">N</span><span>NYXEL</span><span class="tag">STUDIO</span></div>`;
@@ -420,7 +493,7 @@ main{max-width:980px;margin:0 auto;padding:18px 16px 60px}h1{font-size:24px;marg
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 16px;border-radius:12px;border:0;background:#fff;color:#000;font:600 14px/1 inherit;text-decoration:none;cursor:pointer}.btn.ghost{background:transparent;color:var(--txt);border:1px solid var(--line)}.btn.sm{padding:7px 11px;font-size:13px;border-radius:10px}.btn.bad{background:transparent;color:var(--bad);border:1px solid rgba(248,113,113,.35)}.btn.ok{background:var(--ok);color:#000}.btn.warn{background:var(--warn);color:#000}.wide{width:100%;margin-top:10px}
 input,select,textarea{width:100%;background:rgba(255,255,255,.04);border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:11px 12px;font:inherit;outline:none}input:focus,textarea:focus,select:focus{border-color:rgba(255,255,255,.35)}select option{background:#111}label{display:block;font-size:12.5px;color:var(--mut);margin:0 0 6px}
 .row{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-bottom:12px}.chk{display:flex;align-items:center;gap:8px;color:var(--txt);margin-bottom:10px}.chk input{width:auto}
-.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:700;letter-spacing:.04em;white-space:nowrap}.c-active,.c-approved,.c-on{background:rgba(52,211,153,.14);color:var(--ok)}.c-unused,.c-pending,.c-soon{background:rgba(251,191,36,.14);color:var(--warn)}.c-expired,.c-rejected{background:rgba(248,113,113,.14);color:var(--bad)}.c-paused,.c-off{background:rgba(156,163,175,.16);color:var(--off)}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:700;letter-spacing:.04em;white-space:nowrap}.c-active,.c-approved,.c-on{background:rgba(52,211,153,.14);color:var(--ok)}.c-unused,.c-pending,.c-soon{background:rgba(251,191,36,.14);color:var(--warn)}.c-expired,.c-rejected,.c-blocked{background:rgba(248,113,113,.14);color:var(--bad)}.c-paused,.c-off{background:rgba(156,163,175,.16);color:var(--off)}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.tabs a{text-decoration:none;font-size:13px;padding:6px 11px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}.tabs a.on{color:var(--txt);border-color:rgba(255,255,255,.4)}
 .item{border-radius:16px;padding:14px;margin-bottom:10px}.ihead{display:flex;justify-content:space-between;align-items:center;gap:10px}.ihead .mono{font-size:15.5px;font-weight:600;word-break:break-all}.meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;color:var(--mut);font-size:13px}.meta b{color:var(--txt);font-weight:600}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}.acts form{margin:0}.inline{display:flex;gap:6px}.inline input{width:80px;padding:7px 9px}
@@ -429,8 +502,9 @@ input,select,textarea{width:100%;background:rgba(255,255,255,.04);border:1px sol
 .udid{font-size:17px;padding:14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04);word-break:break-all;text-align:center;margin:6px 0}
 .steps{color:var(--mut);padding-left:20px}.steps li{margin:4px 0}.empty{color:var(--mut);text-align:center;padding:28px 10px}pre{white-space:pre-wrap;word-break:break-word;font-size:12.5px;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:14px;padding:14px;max-height:70vh;overflow:auto}
 .newkeys{display:grid;gap:6px;margin:10px 0}.newkeys div{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mut);font-weight:600;font-size:12.5px}.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mut);font-weight:600;font-size:12.5px}.tw{overflow-x:auto}.tw td,.tw th{white-space:nowrap}
 summary{cursor:pointer}
+.btn.sel{background:#fff;color:#000}.warnbox{border:1px solid rgba(248,113,113,.4);background:rgba(248,113,113,.08);border-radius:14px;padding:12px 14px;margin:0 0 14px}
 .pickl{display:flex;align-items:center;gap:10px;min-width:0}.pickl input{width:18px;height:18px;flex:none;accent-color:#fff}.pickl a{color:var(--txt);text-decoration:none;font-size:15.5px;font-weight:600;word-break:break-all}
 .bulk{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:12px 14px}.bulk .inline input{width:90px}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:12px 14px;margin:0 0 14px}.kv .wide2{grid-column:1/-1}.kv div{display:flex;flex-direction:column;gap:2px;min-width:0}.kv b{font-weight:600;word-break:break-all}
@@ -444,6 +518,7 @@ const s=document.querySelector('#q');if(s)s.oninput=()=>{const v=s.value.trim().
 const pa=document.querySelector('#pickall'),pn=document.querySelector('#pickn'),cnt=()=>{if(pn)pn.textContent=document.querySelectorAll('.pick:checked').length};
 document.querySelectorAll('.pick').forEach(c=>c.addEventListener('change',cnt));
 if(pa)pa.onchange=()=>{document.querySelectorAll('.pick').forEach(c=>{c.checked=pa.checked&&c.closest('.item').style.display!=='none'});cnt()};
+document.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{const [u,a,p]=b.dataset.plan.split('|'),f=document.querySelector('#newk');f.unit.value=u;f.amount.value=a;f.price.value=p;document.querySelectorAll('[data-plan]').forEach(x=>x.classList.remove('sel'));b.classList.add('sel')});
 document.querySelectorAll('form[data-confirm]').forEach(f=>f.addEventListener('submit',e=>{if(!confirm(f.dataset.confirm))e.preventDefault()}));</script>`;
 const shell = (title, body) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050507"><title>${esc(title)} · Nyxel</title><style>${CSS}</style></head><body>${body}</body></html>`;
 const NAV_ADMIN = [['/', 'Resumen'], ['/keys', 'Keys'], ['/udids', 'UDIDs'], ['/vendedores', 'Vendedores'], ['/ventas', 'Ventas'], ['/sistema', 'Sistema'], ['/api-tokens', 'API'], ['/papelera', 'Papelera'], ['/reportes', 'Reportes'], ['/actividad', 'Actividad'], ['/cuenta', 'Cuenta']];
@@ -463,7 +538,7 @@ async function page(env, me, active, title, body, flash) {
 }
 const flashOf = url => url.searchParams.get('ok') ? { msg: url.searchParams.get('ok') } : url.searchParams.get('err') ? { msg: url.searchParams.get('err'), err: 1 } : null;
 const back = (path, msg, err) => redirect(`${path}${path.includes('?') ? '&' : '?'}${err ? 'err' : 'ok'}=${encodeURIComponent(msg)}`);
-const STATE_LABEL = { active: 'ACTIVA', unused: 'SIN USAR', expired: 'VENCIDA', paused: 'PAUSADA', pending: 'PENDIENTE', approved: 'APROBADO', rejected: 'RECHAZADO' };
+const STATE_LABEL = { active: 'ACTIVA', unused: 'SIN USAR', expired: 'VENCIDA', paused: 'PAUSADA', pending: 'PENDIENTE', approved: 'APROBADO', rejected: 'RECHAZADO', blocked: 'BLOQUEADO' };
 const hidden = o => Object.entries(o).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('');
 const postBtn = (action, fields, label, cls = 'ghost', conf) => `<form method="post" action="${action}" ${conf ? `data-confirm="${esc(conf)}"` : ''}>${hidden(fields)}<button class="btn sm ${cls}">${label}</button></form>`;
 const stat = (n, l) => `<div class="stat glass"><b>${n}</b><span>${l}</span></div>`;
@@ -473,6 +548,7 @@ function loginPage(err) {
   <h2>Panel de licencias</h2>${err ? `<div class="flash err">${esc(err)}</div>` : ''}
   <label>Usuario</label><input name="user" autocomplete="username" autocapitalize="none" placeholder="admin" value="admin" required>
   <div style="height:10px"></div><label>Contraseña</label><input type="password" name="password" autocomplete="current-password" autofocus required>
+  <div style="height:10px"></div><label>Código de 2 pasos <span class="mut">(solo si lo activaste)</span></label><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="123456">
   <button class="btn wide">Entrar</button></form></div>`));
 }
 
@@ -505,6 +581,8 @@ async function viewResumen(env, me, url) {
     const ud = await listAll(env, UP);
     const uc = { pending: 0, approved: 0, rejected: 0 }; for (const k of ud) uc[k.metadata?.s] = (uc[k.metadata?.s] || 0) + 1;
     body += `<div class="grid">${stat(uc.pending, 'UDIDs pendientes')}${stat(uc.approved, 'UDIDs aprobados')}${stat(c.paused, 'Keys pausadas')}${stat(c.expired, 'Keys vencidas')}</div>
+    ${await (async () => { const fl = (await env.KEYS.list({ prefix: LOGP, limit: 1000 })).keys.filter(k => k.metadata?.y === 'acceso_fallido' && ctx.t - (k.metadata.t || 0) < DAY).length; return fl ? `<div class="warnbox">⚠ <b>${fl}</b> intento${fl > 1 ? 's' : ''} fallido${fl > 1 ? 's' : ''} de entrar al panel en las últimas 24 h. <a href="/actividad?f=acc">Ver</a></div>` : ''; })()}
+    ${(() => { const n = keys.filter(x => x.r.shared).length; return n ? `<div class="warnbox">⚠ <b>${n}</b> key${n > 1 ? 's' : ''} con intento${n > 1 ? 's' : ''} de uso en otro iPhone. <a href="/keys?f=shared">Ver</a></div>` : ''; })()}
     ${uc.pending ? `<a class="btn" href="/udids">Revisar ${uc.pending} UDID${uc.pending > 1 ? 's' : ''} pendiente${uc.pending > 1 ? 's' : ''}</a>` : ''}`;
   } else {
     const v = me.vendor;
@@ -515,9 +593,9 @@ async function viewResumen(env, me, url) {
   return page(env, me, '/', 'Resumen', body + chart, flashOf(url));
 }
 
-const KEY_TABS = [['active', 'Activas'], ['soon', 'Por vencer (48 h)'], ['unused', 'Sin usar'], ['paused', 'Pausadas'], ['expired', 'Vencidas'], ['all', 'Todas']];
+const KEY_TABS = [['active', 'Activas'], ['soon', 'Por vencer (48 h)'], ['unused', 'Sin usar'], ['paused', 'Pausadas'], ['expired', 'Vencidas'], ['shared', 'Otro iPhone'], ['all', 'Todas']];
 const isSoon = x => x.s === 'active' && x.rem != null && x.rem < 2 * 86400;
-const matchTab = (x, k) => k === 'all' || (k === 'soon' ? isSoon(x) : x.s === k);
+const matchTab = (x, k) => k === 'all' || (k === 'soon' ? isSoon(x) : k === 'shared' ? !!x.r.shared : x.s === k);
 async function keyRows(env, me, url) {
   const f = KEY_TABS.some(([k]) => k === url.searchParams.get('f')) ? url.searchParams.get('f') : 'active';
   const vf = me.admin ? clip(url.searchParams.get('v'), 40) : '';
@@ -537,10 +615,11 @@ async function viewKeys(env, me, url, created) {
     const d = durSec(r), exp = expiresAt(r, ctx);
     const dev = r.udid ? `<span>UDID <b class="mono">${esc(r.udid.slice(0, 8))}…${esc(r.udid.slice(-4))}</b></span>` : r.hwid ? '<span>Dispositivo anterior (aún sin UDID)</span>' : '<span>Sin dispositivo</span>';
     const why = s === 'paused' && !r.paused ? ' · VENDEDOR' : '';
-    return `<div class="item glass" data-q="${esc((key + ' ' + (r.note || '') + ' ' + (r.vendor || '') + ' ' + (r.udid || '')).toUpperCase())}">
-      <div class="ihead"><label class="pickl"><input type="checkbox" class="pick" name="keys" value="${esc(key)}" form="bulk"><a class="mono" href="${keyLink(key)}">${esc(key)}</a></label><span class="chip c-${isSoon({ s, rem }) ? 'soon' : s}">${STATE_LABEL[s]}${why}${r.trial ? ' · PRUEBA' : ''}</span></div>
-      <div class="meta"><span>Plan <b>${planLabel(d)}</b></span><span>${r.activated ? 'Restante' : 'Duración'} <b>${fmtDur(rem)}</b></span>${r.activated ? `<span>Activada <b>${fmtDate(r.activated)}</b></span>` : ''}${exp ? `<span>Vence <b>${s === 'paused' ? 'congelada' : fmtDate(exp)}</b></span>` : ''}${dev}<span>Usos <b>${r.uses || 0}</b></span>${r.device?.model ? `<span>${esc(r.device.model)} ${r.device.ios ? '· iOS ' + esc(r.device.ios) : ''}</span>` : ''}${me.admin && r.vendor ? `<span>Vendedor <b>${esc(r.vendor)}</b></span>` : ''}${r.price ? `<span>Precio <b>${money(r.price)}</b></span>` : ''}${r.note ? `<span>Nota <b>${esc(r.note)}</b></span>` : ''}</div>
+    return `<div class="item glass" data-q="${esc((key + ' ' + (r.note || '') + ' ' + (r.client || '') + ' ' + (r.vendor || '') + ' ' + (r.udid || '')).toUpperCase())}">
+      <div class="ihead"><label class="pickl"><input type="checkbox" class="pick" name="keys" value="${esc(key)}" form="bulk"><a class="mono" href="${keyLink(key)}">${esc(key)}</a></label><span class="chip c-${isSoon({ s, rem }) ? 'soon' : s}">${STATE_LABEL[s]}${why}${r.trial ? ' · PRUEBA' : ''}</span>${r.shared ? ' <span class="chip c-rejected">OTRO iPHONE</span>' : ''}</div>
+      <div class="meta">${r.client ? `<span>Cliente <b>${esc(r.client)}</b></span>` : ''}<span>Plan <b>${planLabel(d)}</b></span><span>${r.activated ? 'Restante' : 'Duración'} <b>${fmtDur(rem)}</b></span>${r.activated ? `<span>Activada <b>${fmtDate(r.activated)}</b></span>` : ''}${exp ? `<span>Vence <b>${s === 'paused' ? 'congelada' : fmtDate(exp)}</b></span>` : ''}${dev}<span>Usos <b>${r.uses || 0}</b></span>${r.device?.model ? `<span>${esc(r.device.model)} ${r.device.ios ? '· iOS ' + esc(r.device.ios) : ''}</span>` : ''}${me.admin && r.vendor ? `<span>Vendedor <b>${esc(r.vendor)}</b></span>` : ''}${r.price ? `<span>Precio <b>${money(r.price)}</b></span>` : ''}${r.note ? `<span>Nota <b>${esc(r.note)}</b></span>` : ''}</div>
       <div class="acts"><button class="btn sm ghost" data-copy="${esc(key)}">Copiar</button><a class="btn sm ghost" href="${keyLink(key)}">Ver / editar</a>
+        ${d ? postBtn('/keys/act', { key, a: 'renew', ret }, 'Renovar', 'ghost', `¿Renovar ${key} con otro ${planLabel(r.base || d).toLowerCase()} (${fmtDur(r.base || d)})?${me.admin ? '' : ' Usa 1 crédito.'}`) : ''}
         ${s === 'expired' ? '' : r.paused ? postBtn('/keys/act', { key, a: 'resume', ret }, 'Reanudar') : postBtn('/keys/act', { key, a: 'pause', ret }, 'Pausar')}
         ${me.admin ? `<form method="post" action="/keys/act" class="inline">${hidden({ key, a: 'add', ret })}<input name="days" type="number" step="any" min="-3650" max="3650" placeholder="días" required><button class="btn sm ghost">+ Tiempo</button></form>` : ''}
         ${(r.udid || r.hwid) ? postBtn('/keys/act', { key, a: 'reset', ret }, 'Liberar dispositivo', 'ghost', 'La key se podrá usar en otro iPhone. ¿Continuar?') : ''}
@@ -550,17 +629,19 @@ async function viewKeys(env, me, url, created) {
     <div class="newkeys mono">${created.map(k => `<div>${esc(k)}</div>`).join('')}</div><button class="btn" data-copy="${esc(created.join('\n'))}">Copiar todas</button></div>` : '';
   const credits = !me.admin && me.vendor.credits != null ? `<p class="mut small">Te quedan <b>${me.vendor.credits}</b> créditos. Cada key usa 1.</p>` : '';
   const vendOpts = me.admin ? `<div><label>Vendedor (opcional)</label><input name="vendor" maxlength="40" list="vlist"><datalist id="vlist">${Object.keys(ctx.vendors).map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>` : '';
+  const plans = (ctx.cfg.plans || []).filter(p => me.admin || p.secs);
+  const planBtns = plans.length ? `<div class="acts" style="margin:0 0 12px"><span class="mut small">Plan rápido:</span>${plans.map(p => `<button type="button" class="btn sm ghost" data-plan="${p.secs % 86400 === 0 && p.secs ? 'days' : p.secs ? 'hours' : 'perm'}|${p.secs ? (p.secs % 86400 === 0 ? p.secs / 86400 : p.secs / 3600) : 1}|${p.price || ''}">${esc(p.name)}${p.price ? ' · ' + money(p.price) : ''}</button>`).join('')}</div>` : '';
   const bulk = list.length ? `<form id="bulk" method="post" action="/keys/bulk" class="card glass bulk" data-confirm="¿Aplicar la acción a las keys marcadas?">${hidden({ ret })}
     <label class="chk" style="margin:0"><input type="checkbox" id="pickall"> Marcar todas las que se ven · <b id="pickn">0</b> marcadas</label>
-    <div class="inline"><select name="a" style="width:auto"><option value="pause">Pausar</option><option value="resume">Reanudar</option><option value="reset">Liberar dispositivo</option>${me.admin ? '<option value="add">Sumar días</option>' : ''}<option value="delete">Mandar a la papelera</option></select>
+    <div class="inline"><select name="a" style="width:auto"><option value="pause">Pausar</option><option value="resume">Reanudar</option><option value="reset">Liberar dispositivo</option><option value="renew">Renovar (mismo plan)</option>${me.admin ? '<option value="add">Sumar días</option>' : ''}<option value="delete">Mandar a la papelera</option></select>
     ${me.admin ? '<input name="days" type="number" step="any" min="-3650" max="3650" placeholder="días">' : ''}<button class="btn sm">Aplicar</button></div>
     <p class="mut small" style="margin:6px 0 0">Máximo 100 keys por vez.</p></form>` : '';
-  const body = `${newBox}<details class="card glass" ${created ? '' : 'open'}><summary><b>Crear keys</b></summary><form method="post" action="/keys/new" style="margin-top:14px">${credits}
+  const body = `${newBox}<details class="card glass" ${created ? '' : 'open'}><summary><b>Crear keys</b></summary><form method="post" action="/keys/new" id="newk" style="margin-top:14px">${credits}${planBtns}
     <div class="row"><div><label>Cantidad</label><input name="count" type="number" min="1" max="100" value="1" required></div>
     <div><label>Duración</label><input name="amount" type="number" step="any" min="1" max="3650" value="7" required></div>
     <div><label>Unidad</label><select name="unit"><option value="days">Días</option><option value="hours">Horas</option>${me.admin ? '<option value="perm">Permanente</option>' : ''}</select></div></div>
-    <div class="row"><div><label>Precio por key (opcional)</label><input name="price" type="number" step="any" min="0" placeholder="0"></div><div><label>Nota (opcional)</label><input name="note" maxlength="80" placeholder="Cliente, pago…"></div>${vendOpts}</div>
-    <div class="row"><div><label>Nombre personalizado (opcional, solo si creas 1)</label><input name="name" maxlength="40" class="mono" placeholder="CLIENTE-JUAN" pattern="[A-Za-z0-9-]{4,40}" autocapitalize="characters"></div></div>
+    <div class="row"><div><label>Precio por key (opcional)</label><input name="price" type="number" step="any" min="0" placeholder="0"></div><div><label>Nota (opcional)</label><input name="note" maxlength="80" placeholder="Pago, detalles…"></div>${vendOpts}</div>
+    <div class="row"><div><label>Cliente (opcional)</label><input name="client" maxlength="80" placeholder="Nombre o WhatsApp del cliente" list="clist"><datalist id="clist">${[...new Set(keys.map(x => x.r.client).filter(Boolean))].slice(0, 300).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div><div><label>Nombre personalizado (opcional, solo si creas 1)</label><input name="name" maxlength="40" class="mono" placeholder="CLIENTE-JUAN" pattern="[A-Za-z0-9-]{4,40}" autocapitalize="characters"></div></div>
     <label class="chk"><input type="checkbox" name="trial" value="1"> Es de prueba</label>
     <p class="mut small">El tiempo empieza a contar cuando el cliente entra por primera vez con su UDID aprobado.</p>
     <button class="btn">Crear</button></form></details>
@@ -586,13 +667,17 @@ async function viewKey(env, me, url) {
   const ctx = await loadCtx(env), s = keyState(r, ctx), rem = remainingSec(r, ctx), d = durSec(r), exp = expiresAt(r, ctx);
   const frozen = exp && r.activated ? Math.max(0, Math.round((exp - r.activated - d * 1000) / 1000)) : 0;
   const u = me.admin && r.udid ? await getJSON(env, UP + r.udid) : null;
+  const same = r.client ? (await loadKeys(env)).filter(x => x.key !== key && (me.admin || x.r.vendor === me.user) && (x.r.client || '').toLowerCase() === r.client.toLowerCase()) : [];
   const ret = keyLink(key);
   const kv = (l, v, c = '') => `<div class="${c}"><span class="mut small">${l}</span><b>${v}</b></div>`;
   const info = `<div class="kv">${kv('Estado', `<span class="chip c-${s}">${STATE_LABEL[s]}${s === 'paused' && !r.paused ? ' · VENDEDOR' : ''}</span>`)}${kv('Plan', planLabel(d))}${kv('Duración total', d ? fmtDur(d) : 'Permanente')}${kv(r.activated ? 'Restante' : 'Sin empezar', fmtDur(rem))}
     ${kv('Creada', fmtDate(r.created))}${kv('Activada', fmtDate(r.activated))}${kv('Vence', s === 'paused' ? 'congelada' : fmtDate(exp))}${kv('Tiempo congelado (pausas)', frozen ? fmtDur(frozen) : '—')}
     ${kv('UDID', r.udid ? `<span class="mono small">${esc(r.udid)}</span>${u ? ` <span class="chip c-${u.status}">${STATE_LABEL[u.status]}</span>` : ''}` : r.hwid ? 'Dispositivo anterior' : '—', 'wide2')}${kv('HWID', r.device?.hwid ? `<span class="mono small">${esc(r.device.hwid)}</span>` : '—', 'wide2')}${kv('iPhone', esc([r.device?.model, r.device?.ios && 'iOS ' + r.device.ios].filter(Boolean).join(' · ') || '—'))}${kv('Usos', r.uses || 0)}${kv('Último uso', fmtDate(r.lastSeen))}
-    ${kv('Vendedor', esc(r.vendor || '—'))}${kv('Creada por', esc(r.soldBy || '—'))}${kv('Precio', money(r.price))}${kv('Prueba', r.trial ? 'Sí' : 'No')}</div>`;
-  const acts = `<div class="acts"><button class="btn sm ghost" data-copy="${esc(key)}">Copiar key</button>
+    ${kv('Cliente', esc(r.client || '—'))}${kv('Vendedor', esc(r.vendor || '—'))}${kv('Creada por', esc(r.soldBy || '—'))}${kv('Precio', money(r.price))}${kv('Prueba', r.trial ? 'Sí' : 'No')}</div>`;
+  const shared = r.shared ? `<div class="warnbox"><b>⚠ Intentaron usar esta key en otro iPhone</b><div class="meta"><span>Veces <b>${r.shared.n}</b></span><span>Último intento <b>${fmtDate(r.shared.t)}</b></span><span>Desde <b class="mono">${esc(r.shared.u)}</b></span></div>
+    <div class="acts">${postBtn('/keys/act', { key, a: 'clear_shared', ret }, 'Quitar aviso', 'ghost')}${me.admin ? postBtn('/udids/act', { udid: r.shared.u, a: 'block', f: 'blocked' }, 'Bloquear ese iPhone', 'bad', 'Ese iPhone ya no podrá entrar con ninguna key. ¿Continuar?') : ''}</div></div>` : '';
+  const renew = d ? `<form method="post" action="/keys/act" class="inline" data-confirm="¿Renovar con otro ${esc(planLabel(r.base || d).toLowerCase())} (${fmtDur(r.base || d)})?${me.admin ? '' : ' Usa 1 crédito.'}">${hidden({ key, a: 'renew', ret })}<input name="price" type="number" step="any" min="0" placeholder="precio" value="${r.price || ''}"><button class="btn sm ok">Renovar +${fmtDur(r.base || d)}</button></form>` : '';
+  const acts = `${shared}<div class="acts">${renew}<button class="btn sm ghost" data-copy="${esc(key)}">Copiar key</button>
     ${s === 'expired' ? '' : r.paused ? postBtn('/keys/act', { key, a: 'resume', ret }, 'Reanudar', 'ok') : postBtn('/keys/act', { key, a: 'pause', ret }, 'Pausar', 'warn')}
     ${me.admin ? `<form method="post" action="/keys/act" class="inline">${hidden({ key, a: 'add', ret })}<input name="days" type="number" step="any" min="-3650" max="3650" placeholder="días" required><button class="btn sm ghost">+ Tiempo</button></form>` : ''}
     ${(r.udid || r.hwid) ? postBtn('/keys/act', { key, a: 'reset', ret }, 'Liberar dispositivo', 'ghost', 'La key se podrá usar en otro iPhone. ¿Continuar?') : ''}
@@ -601,7 +686,7 @@ async function viewKey(env, me, url) {
   const unit = !d ? 'perm' : d % 86400 === 0 ? 'days' : 'hours', amt = !d ? '' : unit === 'days' ? d / 86400 : Math.round(d / 36) / 100;
   const sel = (v, l) => `<option value="${v}" ${unit === v ? 'selected' : ''}>${l}</option>`;
   const edit = `<form method="post" action="/keys/edit" class="card glass"><h2>Editar</h2>${hidden({ key })}
-    <div class="row"><div><label>Nota</label><input name="note" maxlength="80" value="${esc(r.note)}"></div><div><label>Precio</label><input name="price" type="number" step="any" min="0" value="${r.price || ''}"></div>
+    <div class="row"><div><label>Cliente</label><input name="client" maxlength="80" value="${esc(r.client)}"></div><div><label>Nota</label><input name="note" maxlength="80" value="${esc(r.note)}"></div><div><label>Precio</label><input name="price" type="number" step="any" min="0" value="${r.price || ''}"></div>
     ${me.admin ? `<div><label>Vendedor</label><input name="vendor" maxlength="40" list="vlist" value="${esc(r.vendor)}"><datalist id="vlist">${Object.keys(ctx.vendors).map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>` : ''}</div>
     ${me.admin ? `<div class="row"><div><label>Duración total</label><input name="amount" type="number" step="any" min="0" max="3650" value="${amt}"></div><div><label>Unidad</label><select name="unit">${sel('days', 'Días')}${sel('hours', 'Horas')}${sel('perm', 'Permanente')}</select></div></div>
     <p class="mut small">La duración total cuenta desde que se activó. Para sumar o quitar tiempo rápido usa <b>+ Tiempo</b>.</p>` : ''}
@@ -610,6 +695,8 @@ async function viewKey(env, me, url) {
   if (!hist.length) { if (r.created) hist.push([r.created, r.soldBy || '', 'Creada']); if (r.activated) hist.push([r.activated, 'app', 'Activada']); }
   const histH = hist.reverse().map(([t, w, x]) => `<tr><td class="small">${fmtDate(t)}</td><td>${esc(x)}</td><td class="mut small">${esc(w)}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">Sin historial.</td></tr>';
   const body = `<p><a href="/keys" class="mut small">← Volver a keys</a></p><div class="card glass">${info}${acts}</div>${edit}
+    ${same.length ? `<div class="card glass"><h2>Otras keys de ${esc(r.client)}</h2><div class="acts">${same.map(x => `<a class="btn sm ghost mono" href="${keyLink(x.key)}">${esc(x.key)} · ${STATE_LABEL[keyState(x.r, ctx)]}</a>`).join('')}</div></div>` : ''}
+    ${(r.renewals || []).length ? `<div class="card glass"><h2>Renovaciones · ${r.renewals.length}</h2><div class="tw"><table><thead><tr><th>Fecha</th><th>Tiempo</th><th>Precio</th><th>Quién</th></tr></thead><tbody>${r.renewals.slice().reverse().map(([t, w, sx, pr]) => `<tr><td>${fmtDate(t)}</td><td>${fmtDur(sx)}</td><td>${money(pr)}</td><td>${esc(w)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
     <div class="card glass"><h2>Historial</h2><div class="tw"><table><tbody>${histH}</tbody></table></div>${r.keyType !== 'v2' ? '<p class="mut small">Key migrada: solo se conoce el historial desde la migración.</p>' : ''}</div>`;
   return page(env, me, '/keys', key, body, flashOf(url));
 }
@@ -620,6 +707,7 @@ async function doKeysEdit(req, env, me) {
   if (!r || (!me.admin && r.vendor !== me.user)) return back('/keys', 'Esa key no existe', 1);
   const t = now(), ch = [];
   const note = clip(g('note'), 80); if (note !== (r.note || '')) { r.note = note; ch.push('nota'); }
+  const client = clip(g('client'), 80); if (client !== (r.client || '')) { r.client = client; ch.push(`cliente ${client || 'ninguno'}`); }
   const price = Math.max(0, +g('price') || 0); if (price !== (r.price || 0)) { r.price = price; ch.push(`precio ${money(price)}`); }
   const trial = g('trial') === '1'; if (trial !== !!r.trial) { r.trial = trial; ch.push(trial ? 'marcada de prueba' : 'ya no es de prueba'); }
   if (me.admin) {
@@ -646,7 +734,7 @@ async function viewUdids(env, me, url) {
   const f = url.searchParams.get('f') || 'pending';
   const all = await listAll(env, UP);
   const cnt = s => all.filter(k => k.metadata?.s === s).length;
-  const tabs = [['pending', 'Pendientes'], ['approved', 'Aprobados'], ['rejected', 'Rechazados']].map(([k, l]) => `<a href="/udids?f=${k}" class="${k === f ? 'on' : ''}">${l} · ${cnt(k)}</a>`).join('');
+  const tabs = [['pending', 'Pendientes'], ['approved', 'Aprobados'], ['rejected', 'Rechazados'], ['blocked', 'Bloqueados']].map(([k, l]) => `<a href="/udids?f=${k}" class="${k === f ? 'on' : ''}">${l} · ${cnt(k)}</a>`).join('');
   const names = all.filter(k => k.metadata?.s === f).map(k => k.name);
   const vals = await getMany(env, names);
   const rows = names.map((n, i) => ({ udid: n.slice(UP.length), u: vals[i] })).filter(x => x.u).sort((a, b) => (b.u.lastSeen || 0) - (a.u.lastSeen || 0));
@@ -655,9 +743,9 @@ async function viewUdids(env, me, url) {
   const items = rows.map(({ udid, u }) => `<div class="item glass" data-q="${esc((udid + ' ' + (u.key || '') + ' ' + (u.note || '') + ' ' + (byDev[udid] || []).join(' ')).toUpperCase())}">
     <div class="ihead"><span class="mono">${esc(udid)}</span><span class="chip c-${u.status}">${STATE_LABEL[u.status]}</span></div>
     <div class="meta">${u.model ? `<span><b>${esc(u.model)}</b>${u.ios ? ' · iOS ' + esc(u.ios) : ''}</span>` : ''}${u.key ? `<span>Key <b class="mono">${esc(u.key)}</b></span>` : ''}<span>Pidió acceso <b>${fmtDate(u.created)}</b></span><span>Último intento <b>${fmtDate(u.lastSeen)}</b></span>${u.note ? `<span>Nota <b>${esc(u.note)}</b></span>` : ''}<span>Keys en este iPhone ${(byDev[udid] || []).map(k => `<a class="mono" href="${keyLink(k)}"><b>${esc(k)}</b></a>`).join(', ') || '<b>ninguna todavía</b>'}</span></div>
-    <div class="acts">${u.status !== 'approved' ? postBtn('/udids/act', { udid, a: 'approve', f }, 'Aprobar', 'ok') : ''}${u.status === 'pending' ? postBtn('/udids/act', { udid, a: 'reject', f }, 'Rechazar', 'bad') : ''}${u.status === 'approved' ? postBtn('/udids/act', { udid, a: 'reject', f }, 'Quitar acceso', 'bad', 'Este iPhone ya no podrá entrar. ¿Continuar?') : ''}${postBtn('/udids/act', { udid, a: 'delete', f }, 'Borrar', 'ghost', 'Se borra el registro. Si vuelve a intentar, aparecerá como pendiente.')}</div></div>`).join('') || `<div class="empty">Nada por aquí.</div>`;
-  const body = `<div class="card glass"><h2>Aprobar un UDID manualmente</h2><form method="post" action="/udids/act">${hidden({ a: 'add', f })}
-    <div class="row"><div><label>UDID</label><input name="udid" class="mono" required placeholder="00008110-…"></div><div><label>Nota (opcional)</label><input name="note" maxlength="80"></div></div><button class="btn">Aprobar</button></form>
+    <div class="acts">${u.status !== 'approved' ? postBtn('/udids/act', { udid, a: 'approve', f }, 'Aprobar', 'ok') : ''}${u.status === 'pending' ? postBtn('/udids/act', { udid, a: 'reject', f }, 'Rechazar', 'bad') : ''}${u.status === 'approved' ? postBtn('/udids/act', { udid, a: 'reject', f }, 'Quitar acceso', 'bad', 'Este iPhone ya no podrá entrar. ¿Continuar?') : ''}${u.status === 'blocked' ? postBtn('/udids/act', { udid, a: 'unblock', f }, 'Desbloquear', 'ghost', 'Quedará como rechazado; luego lo puedes aprobar. ¿Continuar?') : postBtn('/udids/act', { udid, a: 'block', f }, 'Bloquear', 'bad', 'Bloquear para siempre: este iPhone no podrá entrar con ninguna key. ¿Continuar?') + postBtn('/udids/act', { udid, a: 'delete', f }, 'Borrar', 'ghost', 'Se borra el registro. Si vuelve a intentar, aparecerá como pendiente.')}</div></div>`).join('') || `<div class="empty">Nada por aquí.</div>`;
+  const body = `<div class="card glass"><h2>Aprobar un UDID manualmente</h2><form method="post" action="/udids/act">${hidden({ f })}
+    <div class="row"><div><label>UDID</label><input name="udid" class="mono" required placeholder="00008110-…"></div><div><label>Nota (opcional)</label><input name="note" maxlength="80"></div></div><button class="btn" name="a" value="add">Aprobar</button> <button class="btn bad" name="a" value="block_add">Bloquear este UDID</button></form>
     <p class="mut small">Los clientes sacan su UDID en <b>/udid</b> desde Safari.</p></div>
     <input id="q" class="search" placeholder="Buscar UDID, key o nota…"><div class="tabs">${tabs}</div>
     ${f === 'pending' && rows.length > 1 ? `<div class="acts" style="margin:0 0 12px">${postBtn('/udids/act', { a: 'approve_all', f }, `Aprobar los ${rows.length} pendientes`, 'ok', `¿Aprobar los ${rows.length} UDIDs pendientes? Todos esos iPhone podrán entrar.`)}</div>` : ''}${items}`;
@@ -698,23 +786,31 @@ async function viewVendedores(env, me, url) {
   return page(env, me, '/vendedores', 'Vendedores', body, flashOf(url));
 }
 
+const mxDay = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 async function viewVentas(env, me, url) {
   const keys = await loadKeys(env), t = now();
-  const ranges = [['Hoy', DAY], ['7 días', 7 * DAY], ['30 días', 30 * DAY]];
-  const by = {}; const tot = ranges.map(() => ({ n: 0, m: 0 }));
-  for (const { r } of keys) {
-    if (!r.created) continue;
-    const who = r.soldBy || r.vendor || 'admin';
-    const row = by[who] ||= ranges.map(() => ({ n: 0, m: 0 }));
-    ranges.forEach(([, ms], i) => { if (t - r.created <= ms) { row[i].n++; row[i].m += r.price || 0; tot[i].n++; tot[i].m += r.price || 0; } });
+  const today = mxDay(t), month = today.slice(0, 7);
+  const pm = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
+  const ranges = [['Hoy', x => mxDay(x) === today], ['7 días', x => t - x <= 7 * DAY], ['30 días', x => t - x <= 30 * DAY], ['Este mes', x => mxDay(x).slice(0, 7) === month], ['Mes pasado', x => mxDay(x).slice(0, 7) === pm]];
+  const sales = [];
+  for (const { key, r } of keys) {
+    if (r.created) sales.push({ t: r.created, who: r.soldBy || r.vendor || 'admin', price: r.price || 0, key, kind: 'Nueva', secs: r.base || durSec(r) });
+    for (const [rt, w, sx, pr] of r.renewals || []) sales.push({ t: rt, who: w || 'admin', price: pr || 0, key, kind: 'Renovación', secs: sx });
   }
-  const recent = keys.filter(x => x.r.created && x.r.keyType === 'v2').sort((a, b) => b.r.created - a.r.created).slice(0, 50);
-  const body = `<div class="grid">${ranges.map(([l], i) => stat(`${tot[i].n} · ${money(tot[i].m)}`, `Keys creadas ${l.toLowerCase()}`)).join('')}</div>
+  const by = {}, tot = ranges.map(() => ({ n: 0, m: 0, rn: 0 }));
+  for (const sl of sales) {
+    const row = by[sl.who] ||= ranges.map(() => ({ n: 0, m: 0, rn: 0 }));
+    ranges.forEach(([, fn], i) => { if (fn(sl.t)) { for (const c of [row[i], tot[i]]) { c.n++; c.m += sl.price; if (sl.kind !== 'Nueva') c.rn++; } } });
+  }
+  const cell = c => `${c.n}${c.rn ? ` <span class="mut small">(${c.rn} ren.)</span>` : ''} · ${money(c.m)}`;
+  const v2 = new Set(keys.filter(k => k.r.keyType === 'v2').map(k => k.key));
+  const recent = sales.filter(x => x.kind !== 'Nueva' || v2.has(x.key)).sort((a, b) => b.t - a.t).slice(0, 60);
+  const body = `<div class="grid">${ranges.map(([l], i) => stat(`${tot[i].n} · ${money(tot[i].m)}`, `Ventas ${l.toLowerCase()}${tot[i].rn ? ` (${tot[i].rn} renovaciones)` : ''}`)).join('')}</div>
   <div class="card glass"><h2>Por vendedor</h2><div class="tw"><table><thead><tr><th>Quién</th>${ranges.map(([l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>
-  ${Object.entries(by).sort((a, b) => b[1][2].n - a[1][2].n).map(([w, row]) => `<tr><td>${esc(w)}</td>${row.map(c => `<td>${c.n} · ${money(c.m)}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mut">Sin ventas todavía.</td></tr>'}</tbody></table></div></div>
-  <div class="card glass"><h2>Últimas keys creadas</h2><div class="tw"><table><thead><tr><th>Key</th><th>Plan</th><th>Precio</th><th>Quién</th><th>Fecha</th></tr></thead><tbody>
-  ${recent.map(({ key, r }) => `<tr><td class="mono">${esc(key)}</td><td>${planLabel(durSec(r))}</td><td>${money(r.price)}</td><td>${esc(r.soldBy || r.vendor || 'admin')}</td><td>${fmtDate(r.created)}</td></tr>`).join('') || '<tr><td colspan="5" class="mut">Nada todavía.</td></tr>'}</tbody></table></div></div>
-  <p class="mut small">Cuenta las keys creadas en el panel, por API o por vendedores. El precio es el que pongas al crear.</p>`;
+  ${Object.entries(by).sort((a, b) => b[1][2].m - a[1][2].m || b[1][2].n - a[1][2].n).map(([w, row]) => `<tr><td>${esc(w)}</td>${row.map(c => `<td>${cell(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${ranges.length + 1}" class="mut">Sin ventas todavía.</td></tr>`}</tbody></table></div></div>
+  <div class="card glass"><h2>Últimos movimientos</h2><div class="tw"><table><thead><tr><th>Key</th><th>Tipo</th><th>Tiempo</th><th>Precio</th><th>Quién</th><th>Fecha</th></tr></thead><tbody>
+  ${recent.map(x => `<tr><td class="mono"><a href="${keyLink(x.key)}">${esc(x.key)}</a></td><td>${x.kind}</td><td>${x.secs ? fmtDur(x.secs) : 'Permanente'}</td><td>${money(x.price)}</td><td>${esc(x.who)}</td><td>${fmtDate(x.t)}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">Nada todavía.</td></tr>'}</tbody></table></div></div>
+  <p class="mut small">Cuenta keys nuevas y renovaciones (panel, API y vendedores). El precio es el que pongas al crear o renovar. Las keys migradas solo cuentan si tienen fecha de creación.</p>`;
   return page(env, me, '/ventas', 'Ventas', body, flashOf(url));
 }
 
@@ -729,6 +825,10 @@ async function viewSistema(env, me, url) {
   <div class="card glass"><h2>Pausar todas las keys</h2><p class="mut small">Nadie con key puede entrar y el tiempo de todas se congela. Al reanudar, cada cliente recupera el tiempo exacto.</p>
     ${c.pauseAll.on ? `<p><span class="chip c-paused">PAUSADAS</span> desde ${fmtDate((c.freezes || []).find(f => f.why === 'all' && f.to == null)?.from)}</p>${postBtn('/sistema/estado', { a: 'all_off' }, 'Reanudar todas', 'ok')}`
       : postBtn('/sistema/estado', { a: 'all_on' }, 'Pausar todas las keys', 'warn', '¿Pausar TODAS las keys? Nadie podrá entrar hasta que reanudes.')}</div>
+  <div class="card glass"><h2>Planes rápidos</h2><p class="mut small">Salen como botones al crear keys para no escribir duración y precio cada vez. Los vendedores también los ven (menos los permanentes).</p>
+    ${(c.plans || []).map((pl, i) => `<div class="meta"><b>${esc(pl.name)}</b><span>${pl.secs ? fmtDur(pl.secs) : 'Permanente'}</span><span>${money(pl.price)}</span>${postBtn('/sistema/planes', { a: 'del', i }, 'Quitar', 'bad')}</div>`).join('') || '<p class="mut small">Sin planes todavía.</p>'}
+    <form method="post" action="/sistema/planes" style="margin-top:12px">${hidden({ a: 'add' })}<div class="row"><div><label>Nombre</label><input name="name" maxlength="24" required placeholder="Semana"></div><div><label>Duración</label><input name="amount" type="number" step="any" min="1" max="3650" value="7"></div>
+    <div><label>Unidad</label><select name="unit"><option value="days">Días</option><option value="hours">Horas</option><option value="perm">Permanente</option></select></div><div><label>Precio</label><input name="price" type="number" step="any" min="0" placeholder="0"></div></div><button class="btn sm">Agregar plan</button></form></div>
   <form method="post" action="/sistema/ajustes">
   <div class="card glass"><h2>Anuncio en la app</h2><p class="mut small">Sale como aviso glass al abrir Nyxel.</p>
     <label class="chk"><input type="checkbox" name="n_on" value="1" ${n.on ? 'checked' : ''}> Mostrar anuncio</label>
@@ -796,16 +896,33 @@ async function viewReportes(env, me, url) {
 }
 
 async function viewActividad(env, me, url) {
-  const ks = (await env.KEYS.list({ prefix: LOGP, limit: 200 })).keys;
-  const vals = await getMany(env, ks.map(k => k.name));
-  const L = { udid_nuevo: 'UDID nuevo', key_activada: 'Key activada', reporte: 'Reporte', admin: 'Panel', vendedor: 'Vendedor', api: 'API', sistema: 'Sistema' };
-  const C = { udid_nuevo: 'pending', key_activada: 'active', sistema: 'soon' };
-  const items = vals.filter(Boolean).map(v => `<div class="item glass"><div class="ihead"><span class="chip c-${C[v.type] || 'paused'}">${esc(L[v.type] || v.type)}</span><span class="mut small">${fmtDate(v.ts)}</span></div><div class="meta"><span class="mono">${esc(v.detail)}</span></div></div>`).join('') || `<div class="empty">Sin actividad todavía.</div>`;
-  return page(env, me, '/actividad', 'Actividad', `<p class="mut">Últimos 15 días.</p>${items}`, flashOf(url));
+  const GR = { all: ['Todo', null], acc: ['Accesos al panel', ['acceso', 'acceso_fallido']], keys: ['Keys', ['key_activada', 'compartida', 'api']], udid: ['UDIDs', ['udid_nuevo']], panel: ['Cambios', ['admin', 'vendedor', 'sistema']], rep: ['Reportes', ['reporte']] };
+  const f = GR[url.searchParams.get('f')] ? url.searchParams.get('f') : 'all';
+  const ks = (await env.KEYS.list({ prefix: LOGP, limit: 1000 })).keys;
+  const want = GR[f][1], pick = ks.filter(k => !want || want.includes(k.metadata?.y)).slice(0, 200);
+  const vals = await getMany(env, pick.map(k => k.name));
+  const L = { udid_nuevo: 'UDID nuevo', key_activada: 'Key activada', reporte: 'Reporte', admin: 'Panel', vendedor: 'Vendedor', api: 'API', sistema: 'Sistema', acceso: 'Entrada', acceso_fallido: 'Entrada fallida', compartida: 'Otro iPhone' };
+  const C = { udid_nuevo: 'pending', key_activada: 'active', sistema: 'soon', acceso: 'approved', acceso_fallido: 'rejected', compartida: 'rejected' };
+  const tabs = Object.entries(GR).map(([k, [l]]) => `<a href="/actividad?f=${k}" class="${k === f ? 'on' : ''}">${l}</a>`).join('');
+  const items = vals.filter(v => v && (!want || want.includes(v.type))).map(v => `<div class="item glass"><div class="ihead"><span class="chip c-${C[v.type] || 'paused'}">${esc(L[v.type] || v.type)}</span><span class="mut small">${fmtDate(v.ts)}</span></div><div class="meta"><span class="mono">${esc(v.detail)}</span></div></div>`).join('') || `<div class="empty">Nada por aquí.</div>`;
+  return page(env, me, '/actividad', 'Actividad', `<p class="mut">Últimos 15 días.</p><div class="tabs">${tabs}</div>${items}`, flashOf(url));
 }
-
-function viewCuenta(env, me, url) {
-  const body = `<form method="post" action="/cuenta" class="card glass narrow"><h2>Cambiar contraseña</h2>
+async function viewCuenta(env, me, url, codes) {
+  let tfa = '';
+  if (me.admin) {
+    const o = await getJSON(env, APW) || {};
+    if (codes) tfa = `<div class="card glass narrow"><h2>Códigos de respaldo</h2><p class="mut small"><b>Guárdalos ahora, no se vuelven a mostrar.</b> Si pierdes tu celular, cada uno te deja entrar una sola vez en lugar del código de 6 números.</p><div class="newkeys mono">${codes.map(c => `<div>${c.slice(0, 5)}-${c.slice(5)}</div>`).join('')}</div><button class="btn" data-copy="${esc(codes.map(c => c.slice(0, 5) + '-' + c.slice(5)).join('\n'))}">Copiar códigos</button></div>`;
+    else if (o.tfa?.on) tfa = `<form method="post" action="/cuenta/2fa" class="card glass narrow">${hidden({ a: 'off' })}<h2>Verificación en 2 pasos <span class="chip c-on">ACTIVA</span></h2><p class="mut small">Al entrar te pide tu contraseña y el código de 6 números de tu app. Te quedan <b>${(o.tfa.rec || []).length}</b> códigos de respaldo.</p>
+      <label>Contraseña</label><input type="password" name="cur" required><div style="height:10px"></div><label>Código actual</label><input name="code" inputmode="numeric" required><button class="btn bad wide">Desactivar</button></form>`;
+    else if (o.tfaPending && url.searchParams.get('tfa')) {
+      const uri = `otpauth://totp/Nyxel:admin?secret=${o.tfaPending}&issuer=Nyxel&digits=6&period=30`;
+      tfa = `<form method="post" action="/cuenta/2fa" class="card glass narrow">${hidden({ a: 'confirm' })}<h2>Activar verificación en 2 pasos</h2>
+      <ol class="steps"><li>Abre <b>Google Authenticator</b> (o Authy) → <b>+</b> → <b>Ingresar clave de configuración</b>.</li><li>Nombre: <b>Nyxel</b>. Clave: la de abajo. Tipo: <b>basado en tiempo</b>.</li><li>Escribe aquí el código de 6 números que te sale.</li></ol>
+      <div class="udid mono">${o.tfaPending.match(/.{1,4}/g).join(' ')}</div><div class="acts"><button class="btn sm ghost" data-copy="${o.tfaPending}">Copiar clave</button><a class="btn sm ghost" href="${uri}">Abrir en la app</a></div>
+      <div style="height:10px"></div><label>Código de 6 números</label><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required><button class="btn wide">Activar</button></form>`;
+    } else tfa = `<div class="card glass narrow"><h2>Verificación en 2 pasos</h2><p class="mut small">Aunque alguien saque tu contraseña, no podrá entrar sin el código de tu celular. Recomendado.</p>${postBtn('/cuenta/2fa', { a: 'start' }, 'Activar', 'ok')}</div>`;
+  }
+  const body = `${tfa}<form method="post" action="/cuenta" class="card glass narrow"><h2>Cambiar contraseña</h2>
     <label>Contraseña actual</label><input type="password" name="cur" required autocomplete="current-password">
     <div style="height:10px"></div><label>Nueva contraseña (mínimo 10)</label><input type="password" name="new1" minlength="10" required autocomplete="new-password">
     <div style="height:10px"></div><label>Repite la nueva</label><input type="password" name="new2" minlength="10" required autocomplete="new-password">
@@ -837,7 +954,7 @@ async function doKeysNew(req, env, me, url) {
     if (v.credits != null && v.credits < count) return back('/keys', v.credits ? `Solo te quedan ${v.credits} créditos` : 'Ya no tienes créditos. Pídele más al administrador.', 1);
     if (v.credits != null) { v.credits -= count; await putJSON(env, VP + me.user, v); me.vendor = v; }
   }
-  const out = await createKeys(env, count, secs, { name, note: g('note'), vendor, trial: g('trial') === '1', price: g('price'), soldBy: me.admin ? (vendor || 'admin') : me.user });
+  const out = await createKeys(env, count, secs, { name, note: g('note'), client: g('client'), vendor, trial: g('trial') === '1', price: g('price'), soldBy: me.admin ? (vendor || 'admin') : me.user });
   await ev(env, me.admin ? 'admin' : 'vendedor', `${me.user} creó ${count} key(s) · ${secs ? fmtDur(secs) : 'permanente'}${name ? ' · ' + name : ''}`);
   url.searchParams.set('f', 'unused');
   return viewKeys(env, me, url, out);
@@ -845,17 +962,30 @@ async function doKeysNew(req, env, me, url) {
 
 const safeRet = s => /^\/keys(\/ver)?(\?[A-Za-z0-9=&%._~!'()*-]*)?$/.test(s) ? s : '/keys';
 // Aplica una acción a un registro de key en memoria. Regresa texto o {err}.
-function applyKeyAction(rec, a, me, t, days, ctx) {
+function applyKeyAction(rec, a, me, t, o, ctx) {
   if (a === 'pause') { if (rec.paused) return { err: 'ya estaba pausada' }; setKeyPaused(rec, true, t); return 'pausada: su tiempo está congelado'; }
   if (a === 'resume') { if (!rec.paused) return { err: 'no estaba pausada' }; setKeyPaused(rec, false, t); return 'reanudada'; }
-  if (a === 'reset') { if (!rec.udid && !rec.hwid) return { err: 'no tenía dispositivo' }; rec.udid = ''; rec.hwid = ''; if (rec.device) delete rec.device.hwid; return 'liberada: se puede usar en otro iPhone'; }
+  if (a === 'reset') { if (!rec.udid && !rec.hwid) return { err: 'no tenía dispositivo' }; rec.udid = ''; rec.hwid = ''; if (rec.device) delete rec.device.hwid; delete rec.shared; return 'liberada: se puede usar en otro iPhone'; }
+  if (a === 'clear_shared') { if (!rec.shared) return { err: 'no tenía aviso' }; delete rec.shared; return 'aviso de otro iPhone quitado'; }
   if (a === 'add' && me.admin) {
+    const days = o.days;
     if (!isFinite(days) || !days) return { err: 'pon cuántos días sumar' };
     const cur = durSec(rec);
     if (!cur) return { err: 'es permanente' };
     rec.durationSeconds = Math.max(3600, cur + Math.round(days * 86400));
     rec.days = Math.floor(rec.durationSeconds / 86400);
     return `${days > 0 ? '+' : ''}${days} días · ahora tiene ${fmtDur(remainingSec(rec, ctx))}`;
+  }
+  if (a === 'renew') {
+    const d = durSec(rec);
+    if (!d) return { err: 'es permanente' };
+    const base = rec.base || d;
+    let add = base;
+    if (rec.activated) { const e = expiresAt(rec, ctx); if (e && e <= t) add += Math.ceil((t - e) / 1000); }
+    rec.base = base; rec.durationSeconds = d + add; rec.days = Math.floor(rec.durationSeconds / 86400);
+    const price = isFinite(o.price) && o.price >= 0 ? o.price : (rec.price || 0);
+    rec.renewals = [...(rec.renewals || []), [t, me.admin ? (rec.vendor || 'admin') : me.user, base, price]].slice(-100);
+    return `renovada +${fmtDur(base)} · ahora tiene ${fmtDur(remainingSec(rec, ctx))}`;
   }
   return { err: 'acción no válida' };
 }
@@ -864,6 +994,8 @@ async function trashKey(env, key, rec, who, t) {
   await putJSON(env, TP + key, { ...rec, trashedAt: t, trashedBy: who }, { expirationTtl: 7 * 86400 });
   await env.KEYS.delete(KP + key);
 }
+const histText = (msg, extra = '') => msg.split(':')[0].replace(/^./, c => c.toUpperCase()) + extra;
+const optPrice = v => v === '' || v == null ? NaN : Math.max(0, +v);
 
 async function doKeysAct(req, env, me) {
   const g = await form(req), key = normKey(g('key')), a = g('a');
@@ -876,11 +1008,17 @@ async function doKeysAct(req, env, me) {
     await ev(env, type, `${who} mandó ${key} a la papelera`);
     return back(ret.startsWith('/keys/ver') ? '/keys' : ret, `Key ${key} enviada a la papelera`);
   }
-  const ctx = a === 'add' ? await loadCtx(env) : null;
-  const msg = applyKeyAction(rec, a, me, t, parseFloat(g('days')), ctx);
+  let v = null;
+  if (a === 'renew' && !me.admin) {
+    v = await getJSON(env, VP + me.user);
+    if (v.credits != null && v.credits < 1) return back(ret, 'Ya no tienes créditos para renovar. Pídele más al administrador.', 1);
+  }
+  const ctx = a === 'add' || a === 'renew' ? await loadCtx(env) : null;
+  const msg = applyKeyAction(rec, a, me, t, { days: parseFloat(g('days')), price: optPrice(g('price')) }, ctx);
   if (msg.err) return back(ret, `${key}: ${msg.err}`, 1);
-  addHist(rec, who, msg.split(':')[0].replace(/^./, c => c.toUpperCase()), t);
+  addHist(rec, who, histText(msg), t);
   await putJSON(env, KP + key, rec);
+  if (v && v.credits != null) { v.credits -= 1; await putJSON(env, VP + me.user, v); }
   await ev(env, type, `${who}: ${key} ${msg}`);
   return back(ret, `Key ${key} ${msg}`);
 }
@@ -890,9 +1028,14 @@ async function doKeysBulk(req, env, me) {
   const keys = [...new Set(f.getAll('keys').map(normKey).filter(k => RE_KEY.test(k)))];
   if (!keys.length) return back(ret, 'No marcaste ninguna key', 1);
   if (keys.length > 100) return back(ret, 'Máximo 100 keys por vez', 1);
-  if (!['pause', 'resume', 'reset', 'delete', 'add'].includes(a) || (a === 'add' && !me.admin)) return back(ret, 'Acción no válida', 1);
+  if (!['pause', 'resume', 'reset', 'delete', 'add', 'renew'].includes(a) || (a === 'add' && !me.admin)) return back(ret, 'Acción no válida', 1);
   const days = parseFloat(f.get('days'));
   if (a === 'add' && (!isFinite(days) || !days)) return back(ret, 'Pon cuántos días sumar', 1);
+  let v = null;
+  if (a === 'renew' && !me.admin) {
+    v = await getJSON(env, VP + me.user);
+    if (v.credits != null && v.credits < keys.length) return back(ret, `Para renovar ${keys.length} keys necesitas ${keys.length} créditos (tienes ${v.credits})`, 1);
+  }
   const t = now(), who = me.admin ? 'admin' : me.user, ctx = await loadCtx(env);
   const recs = await getMany(env, keys.map(k => KP + k));
   let ok = 0, skip = 0;
@@ -901,12 +1044,13 @@ async function doKeysBulk(req, env, me) {
     if (!rec || (!me.admin && rec.vendor !== me.user)) { skip++; continue; }
     if ((a === 'pause' || a === 'resume') && keyState(rec, ctx) === 'expired') { skip++; continue; }
     if (a === 'delete') { await trashKey(env, keys[i], rec, who, t); ok++; continue; }
-    const msg = applyKeyAction(rec, a, me, t, days, ctx);
+    const msg = applyKeyAction(rec, a, me, t, { days, price: NaN }, ctx);
     if (msg.err) { skip++; continue; }
-    addHist(rec, who, msg.split(':')[0].replace(/^./, c => c.toUpperCase()) + ' (en grupo)', t);
+    addHist(rec, who, histText(msg, ' (en grupo)'), t);
     await putJSON(env, KP + keys[i], rec); ok++;
   }
-  const L = { pause: 'pausadas', resume: 'reanudadas', reset: 'liberadas', delete: 'mandadas a la papelera', add: `con ${days > 0 ? '+' : ''}${days} días` };
+  if (v && v.credits != null && ok && a === 'renew') { v.credits = Math.max(0, v.credits - ok); await putJSON(env, VP + me.user, v); }
+  const L = { pause: 'pausadas', resume: 'reanudadas', reset: 'liberadas', delete: 'mandadas a la papelera', add: `con ${days > 0 ? '+' : ''}${days} días`, renew: 'renovadas con su mismo plan' };
   const m = `${ok} key(s) ${L[a]}${skip ? ` · ${skip} sin cambio` : ''}`;
   await ev(env, me.admin ? 'admin' : 'vendedor', `${who} en grupo: ${m}`);
   return back(ret, m, !ok);
@@ -937,7 +1081,16 @@ async function doUdidsAct(req, env) {
   }
   if (!RE_UDID.test(udid)) return back(ret, 'UDID no válido', 1);
   let u = await getJSON(env, UP + udid);
-  if (a === 'delete') { await env.KEYS.delete(UP + udid); await ev(env, 'admin', `Borró UDID ${udid}`); return back(ret, 'UDID borrado'); }
+  if (a === 'delete') { if (u?.status === 'blocked') return back(ret, 'Primero desbloquéalo', 1); await env.KEYS.delete(UP + udid); await ev(env, 'admin', `Borró UDID ${udid}`); return back(ret, 'UDID borrado'); }
+  if (a === 'block' || a === 'block_add') {
+    u = u || { created: now(), lastSeen: 0 };
+    if (a === 'block_add' && g('note')) u.note = clip(g('note'), 80);
+    u.status = 'blocked'; u.decidedAt = now();
+    await putUdid(env, udid, u); await ev(env, 'admin', `UDID ${udid} bloqueado`);
+    return back(ret, 'UDID bloqueado: ya no podrá entrar con ninguna key');
+  }
+  if (a === 'unblock') { if (!u || u.status !== 'blocked') return back(ret, 'No estaba bloqueado', 1); u.status = 'rejected'; u.decidedAt = now(); await putUdid(env, udid, u); await ev(env, 'admin', `UDID ${udid} desbloqueado`); return back(ret, 'UDID desbloqueado (quedó como rechazado)'); }
+  if (u?.status === 'blocked' && (a === 'add' || a === 'approve')) return back(ret, 'Ese UDID está bloqueado. Desbloquéalo primero.', 1);
   if (a === 'add') { u = u || { created: now(), lastSeen: 0 }; u.note = clip(g('note'), 80) || u.note || ''; u.status = 'approved'; }
   else if (!u) return back(ret, 'Ese UDID no existe', 1);
   else if (a === 'approve') u.status = 'approved';
@@ -1015,6 +1168,21 @@ async function doSistemaAjustes(req, env) {
   return back('/sistema', 'Guardado');
 }
 
+async function doPlanes(req, env) {
+  const g = await form(req), a = g('a'), c = await getCfg(env);
+  c.plans = Array.isArray(c.plans) ? c.plans : [];
+  if (a === 'del') { const i = parseInt(g('i'), 10); if (!(i >= 0 && i < c.plans.length)) return back('/sistema', 'Ese plan no existe', 1); const [x] = c.plans.splice(i, 1); await putCfg(env, c); return back('/sistema', `Plan ${x.name} quitado`); }
+  if (a !== 'add') return back('/sistema', 'Acción no válida', 1);
+  const name = clip(g('name'), 24), unit = g('unit'), amount = parseFloat(g('amount'));
+  if (!name) return back('/sistema', 'Ponle nombre al plan', 1);
+  if (c.plans.length >= 12) return back('/sistema', 'Máximo 12 planes', 1);
+  if (unit !== 'perm' && !(amount >= 1 && amount <= 3650)) return back('/sistema', 'Duración no válida', 1);
+  const secs = unit === 'perm' ? 0 : Math.round(amount * (unit === 'hours' ? 3600 : 86400));
+  c.plans.push({ name, secs, price: Math.max(0, +g('price') || 0) });
+  await putCfg(env, c); await ev(env, 'admin', `Agregó plan ${name}`);
+  return back('/sistema', `Plan ${name} agregado`);
+}
+
 async function doBackup(env) {
   const grab = async prefix => { const names = (await listAll(env, prefix)).map(k => k.name); const vals = await getMany(env, names); return names.map((n, i) => vals[i] ? { k: n, v: vals[i] } : null).filter(Boolean); };
   const data = { at: now(), keys: await grab(KP), udids: await grab(UP), vendors: await grab(VP) };
@@ -1083,7 +1251,7 @@ async function doCuenta(req, env, me) {
     if (!await checkAdminPw(env, g('cur'))) return back('/cuenta', 'La contraseña actual no es correcta', 1);
     const o = await getJSON(env, APW) || {};
     sv = (o.sv || 0) + 1;
-    await putJSON(env, APW, { salt, hash, at: now(), sv });
+    await putJSON(env, APW, { ...o, salt, hash, at: now(), sv });
   } else {
     const v = await getJSON(env, VP + me.user);
     if ((await pwHash(env, v.salt, g('cur'))) !== v.hash) return back('/cuenta', 'La contraseña actual no es correcta', 1);
@@ -1105,15 +1273,25 @@ async function doLogin(req, env) {
   const ip = req.headers.get('cf-connecting-ip') || '0';
   if (!await hit(env, 'a:' + ip, 8, 900)) return loginPage('Demasiados intentos. Espera 15 minutos.');
   const g = await form(req), user = (g('user') || 'admin').toLowerCase(), pw = g('password');
-  let ok = false, sv = 0;
-  if (user === 'admin') { ok = await checkAdminPw(env, pw); sv = (await getJSON(env, APW))?.sv || 0; }
+  const where = `IP ${ip}${req.headers.get('cf-ipcountry') ? ' · ' + req.headers.get('cf-ipcountry') : ''}`;
+  let ok = false, sv = 0, why = 'contraseña';
+  if (user === 'admin') {
+    ok = await checkAdminPw(env, pw);
+    const o = await getJSON(env, APW);
+    sv = o?.sv || 0;
+    if (ok && !await adminSecondStep(env, o, g('code'))) { ok = false; why = 'código de 2 pasos'; }
+  }
   else if (RE_USER.test(user)) {
     const v = await getJSON(env, VP + user);
     ok = !!(v && v.active && v.hash && (await pwHash(env, v.salt, pw)) === v.hash);
     sv = v?.sv || 0;
   }
-  if (!ok) return loginPage('Usuario o contraseña incorrectos');
+  if (!ok) {
+    await ev(env, 'acceso_fallido', `${clip(user, 20)} · ${why} incorrecto · ${where}`);
+    return loginPage(why === 'contraseña' ? 'Usuario o contraseña incorrectos' : 'Código de 2 pasos incorrecto');
+  }
   await env.KEYS.delete(RLP + 'a:' + ip);
+  await ev(env, 'acceso', `${user} entró al panel · ${where}`);
   return redirect('/', { 'set-cookie': await sessCookie(env, user, sv) });
 }
 
@@ -1175,12 +1353,14 @@ export default {
         if (p === '/keys/bulk') return doKeysBulk(req, env, me);
         if (p === '/keys/edit') return doKeysEdit(req, env, me);
         if (p === '/cuenta/sesiones') return doSesiones(env, me);
+        if (p === '/cuenta/2fa' && me.admin) return doTfa(req, env, me);
         if (p === '/mis-keys' && !me.admin) return doMisKeys(req, env, me);
         if (p === '/cuenta') return doCuenta(req, env, me);
         if (p === '/udids/act') return doUdidsAct(req, env);
         if (p === '/vendedores/act') return doVendedores(req, env);
         if (p === '/sistema/estado') return doSistemaEstado(req, env);
         if (p === '/sistema/ajustes') return doSistemaAjustes(req, env);
+        if (p === '/sistema/planes') return doPlanes(req, env);
         if (p === '/sistema/respaldo') { const d = await doBackup(env); return back('/sistema', `Respaldo hecho: ${d.keys.length} keys`); }
         if (p === '/api-tokens') return doApiTokens(req, env, me, url);
         if (p === '/papelera') return doPapelera(req, env);
