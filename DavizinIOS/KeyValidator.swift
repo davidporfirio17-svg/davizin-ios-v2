@@ -8,20 +8,62 @@ struct KeyResponse: Codable {
     let error_code: String?
     let remaining_seconds: Int?
     let data: KeyData?
-    let signature: String?
-    let notice: String?
+    let update_url: String?
+    let latest: String?
 }
 
 struct KeyData: Codable {
-    let container_access_ready: Bool?
+    let key_masked: String?
+    let plan: String?
+    let trial: Bool?
+    let activated_at: Int64?
+    let duration_seconds: Int?
+    let expires_at: Int64?
     let remaining_seconds: Int?
-    let expire: Int64?
-    let token: String?
-    let resource_key: String?
-    let tier: String?
+    let udid_status: String?
+    let server_time: Int64?
+    let notice: KeyNotice?
+    let whatsapp: String?
+    let game_env: String?
+    let game: KeyGameInfo?
+    let app: KeyAppInfo?
+    let files: [KeyFileInfo]?
     let modes: [DavizinMode]?
-    let client_session: String?
-    let country: String?
+}
+
+struct KeyNotice: Codable {
+    let id: String?
+    let title: String?
+    let body: String?
+    let level: String?
+}
+
+struct KeyGameInfo: Codable {
+    let name: String?
+    let version: String?
+    let icon: String?
+    let ob: String?
+    let game_app_version: String?
+    let status: String?
+    let status_label: String?
+}
+
+struct KeyAppInfo: Codable {
+    let min_build: Int?
+    let latest: String?
+    let update_url: String?
+    let message: String?
+}
+
+struct KeyFileInfo: Codable {
+    let id: String?
+    let name: String?
+    let ipa_label: String?
+    let replaces: String?
+    let size: Int?
+    let updated: Int64?
+    let mime: String?
+    let route: String?
 }
 
 class KeyValidator {
@@ -31,11 +73,13 @@ class KeyValidator {
     private(set) static var currentSessionToken: String?
     private(set) static var lastCountryCode: String?
     private(set) static var lastValidationWasVersionUnavailable = false
+    static var cachedFiles: [KeyFileInfo] = []
 
     static func clearSession() {
         currentSessionToken = nil
         lastCountryCode = nil
         lastValidationWasVersionUnavailable = false
+        cachedFiles = []
     }
 
     private static let installationService = "com.davizin.client-installation"
@@ -111,15 +155,23 @@ class KeyValidator {
             return "Key pausada temporalmente."
         case "KEY_NOT_FOUND", "NOT_FOUND":
             return "La key ingresada no existe."
-        case "INVALID_KEY", "INVALID":
+        case "KEY_INVALID", "INVALID_KEY", "INVALID":
             return "La key ingresada no es válida."
-        case "HWID_MISMATCH", "DEVICE_MISMATCH":
+        case "KEY_OTHER_DEVICE", "HWID_MISMATCH", "DEVICE_MISMATCH":
             return "Esta key está vinculada a otro dispositivo."
+        case "UDID_INVALID":
+            return "Identificador de dispositivo no válido."
+        case "UDID_PENDING":
+            return "Tu dispositivo está pendiente de aprobación."
+        case "UDID_REJECTED":
+            return "Tu dispositivo no fue aprobado."
+        case "UDID_BLOCKED":
+            return "Este dispositivo está bloqueado."
         case "MAX_DEVICES", "DEVICE_LIMIT":
             return "Límite de dispositivos alcanzado para esta key."
-        case "VERSION_UNAVAILABLE":
-            return "Versión de la app no autorizada."
-        case "RATE_LIMITED", "TOO_MANY_REQUESTS":
+        case "UPDATE_REQUIRED", "VERSION_UNAVAILABLE":
+            return "Hay una nueva versión de Nyxel. Actualiza para seguir."
+        case "RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS":
             return "Demasiados intentos. Espera un momento."
         case "MAINTENANCE", "SERVER_MAINTENANCE":
             return "Servidor en mantenimiento. Intenta más tarde."
@@ -162,7 +214,7 @@ class KeyValidator {
             return
         }
 
-        guard let url = NyxelStringShield.workerURL(NyxelStringShield.workerHostDZ, path: NyxelStringShield.pathCheck) else {
+        guard let url = NyxelStringShield.workerURL(NyxelStringShield.workerHostDZ, path: NyxelStringShield.pathLogin) else {
             completion(false, "URL inválida", 0, nil)
             return
         }
@@ -182,14 +234,15 @@ class KeyValidator {
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         let appBuild = getAppBuild()
 
+        let udid = getDeviceHWID()
         let body: [String: Any] = [
             "key": upperKey,
-            "username": upperKey,
+            "udid": udid,
             "hwid": hwid,
             "model": model,
             "ios": ios,
+            "build": appBuild,
             "app_version": appVersion,
-            "app_build": appBuild,
             "installation_id": getInstallationID()
         ]
 
@@ -225,26 +278,19 @@ class KeyValidator {
 
                 do {
                     let resp = try JSONDecoder().decode(KeyResponse.self, from: data)
-                    lastCountryCode = resp.data?.country?.uppercased()
-                    lastValidationWasVersionUnavailable = resp.error_code == "VERSION_UNAVAILABLE"
+                    lastValidationWasVersionUnavailable = resp.error_code == "UPDATE_REQUIRED"
                     let rem = resp.data?.remaining_seconds ?? resp.remaining_seconds ?? 0
 
                     if resp.success {
-                        let modes = resp.data?.modes ?? []
-                        guard modes.count <= 64 else {
-                            NyxelRemoteConfigStore.recordFailure("\(NyxelErrorCode.invalidConfiguration) — Demasiados modos")
-                            completion(false, "Configuración inválida. Inténtalo más tarde.", 0, nil)
-                            return
+                        if let files = resp.data?.files {
+                            KeyValidator.cachedFiles = files
                         }
-                        DavizinModeCatalog.save(modes)
-                        guard let session = resp.data?.client_session, !session.isEmpty else {
-                            NyxelRemoteConfigStore.recordFailure("\(NyxelErrorCode.invalidConfiguration) — Sesión ausente")
-                            completion(false, "Respuesta incompleta. Servidor no autorizado.", 0, nil)
-                            return
+                        if let modes = resp.data?.modes, !modes.isEmpty {
+                            DavizinModeCatalog.save(modes)
                         }
-                        currentSessionToken = session
+                        currentSessionToken = resp.data?.key_masked ?? key
                         NyxelRemoteConfigStore.recordAccepted()
-                        NyxelActivityLog.record("KV: login exitoso — \(modes.count) modos, \(rem)s restantes")
+                        NyxelActivityLog.record("KV: login exitoso — \(rem)s restantes, udid=\(resp.data?.udid_status ?? "?"), modos=\(resp.data?.modes?.count ?? 0)")
                     } else {
                         currentSessionToken = nil
                         NyxelActivityLog.record("KV: login rechazado — code=\(resp.error_code ?? "nil")")
@@ -256,7 +302,8 @@ class KeyValidator {
                     } else {
                         displayMessage = userFriendlyMessage(errorCode: resp.error_code, workerMessage: resp.message)
                     }
-                    completion(resp.success, displayMessage, rem, resp.notice)
+                    let noticeText: String? = resp.data?.notice?.body
+                    completion(resp.success, displayMessage, rem, noticeText)
                 } catch {
                     NyxelActivityLog.record("KV: JSON decode error")
                     lastValidationWasVersionUnavailable = false

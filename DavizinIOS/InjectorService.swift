@@ -33,6 +33,7 @@ private final class MCMContainerLookupResult {
 // Carpeta base donde vive el archivo dentro del contenedor de Free Fire.
 private let kBaseFolder = "Documents/contentcache/Compulsory/ios/gameassetbundles/avatar"
 private var kConfigURL: String { "https://" + NyxelStringShield.workerHostDZ + NyxelStringShield.pathAppConfig }
+private var kFilesBaseURL: String { "https://" + NyxelStringShield.workerHostDZ + NyxelStringShield.pathFiles }
 
 // Valores originales: se conservan como respaldo si el Worker no responde.
 private func defaultDestFileName(for game: DavizinGame) -> String {
@@ -139,8 +140,6 @@ private func requiresPairingTransportOnCurrentDevice() -> Bool {
     )
 }
 
-// Base del Worker que sirve los cache_res desde KV.
-private var kCacheBaseURL: String { "https://" + NyxelStringShield.workerHostDZ }
 
 class InjectorService {
     private static let mcmLookupQueue = DispatchQueue(label: "com.davizin.mcm-container-lookup", qos: .userInitiated)
@@ -370,40 +369,36 @@ class InjectorService {
 
     /// Actualiza opcionalmente el nombre de destino. Si falla, conserva el respaldo local.
     private static func refreshDestinationFileName(for game: DavizinGame, key: String, hwid: String) {
-        guard let url = URL(string: kConfigURL) else { return }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
-        request.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
-        KeyValidator.applySecurityHeaders(to: &request)
-        request.timeoutInterval = 8
-        let semaphore = DispatchSemaphore(value: 0)
-        NyxelCertPinning.shared.session.dataTask(with: request) { data, response, _ in
-            defer { semaphore.signal() }
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  let data = data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let destinations = json["destinations"] as? [String: String] else { return }
-            let name = game == .freeFireMax ? destinations["freeFireMax"] : destinations["freeFire"]
-            guard let candidate = name, isSafeAssetFileName(candidate) else { return }
-            let defaultsKey = game == .freeFireMax ? "dz_active_dest_max" : "dz_active_dest_normal"
-            UserDefaults.standard.set(candidate, forKey: defaultsKey)
-        }.resume()
-        _ = semaphore.wait(timeout: .now() + 9)
+        for file in KeyValidator.cachedFiles {
+            guard let replaces = file.replaces, !replaces.isEmpty, isSafeAssetFileName(replaces) else { continue }
+            let label = file.ipa_label?.lowercased() ?? ""
+            if game == .freeFireMax && label.contains("max") {
+                UserDefaults.standard.set(replaces, forKey: "dz_active_dest_max")
+            } else if game == .freeFire && !label.contains("max") {
+                UserDefaults.standard.set(replaces, forKey: "dz_active_dest_normal")
+            }
+        }
     }
 
     /// Descarga el cache_res del modo desde el Worker. Devuelve el contenido YA DESCIFRADO.
     private static func downloadResource(for mode: DavizinMode, game: DavizinGame, key: String, hwid: String) -> Data? {
         guard !key.isEmpty else { return nil }
         guard let session = KeyValidator.currentSessionToken, !session.isEmpty else { return nil }
-        guard let url = URL(string: "\(kCacheBaseURL)/avatar/\(remoteSlot(for: mode, game: game))") else { return nil }
+
+        let fileID = remoteSlot(for: mode, game: game)
+        guard let url = URL(string: "\(kFilesBaseURL)\(fileID)") else { return nil }
 
         var request = URLRequest(url: url)
-        request.httpMethod = "GET"
+        request.httpMethod = "POST"
+        request.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
         request.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
         request.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
         KeyValidator.applySecurityHeaders(to: &request)
         request.timeoutInterval = 20
+
+        let udid = KeyValidator.getDeviceHWID()
+        let body: [String: String] = ["key": key, "udid": udid]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
         let semaphore = DispatchSemaphore(value: 0)
         var result: Data?
@@ -413,8 +408,18 @@ class InjectorService {
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
             guard let data = data, data.count > 28 else { return }
 
+            if let replaceTarget = http.value(forHTTPHeaderField: "x-nyxel-replace-target") {
+                let decoded = replaceTarget.removingPercentEncoding ?? replaceTarget
+                if !decoded.isEmpty {
+                    let defaultsKey = game == .freeFireMax ? "dz_active_dest_max" : "dz_active_dest_normal"
+                    UserDefaults.standard.set(decoded, forKey: defaultsKey)
+                }
+            }
+
             if let plain = decrypt(data, session: session), isUnityFS(plain) {
                 result = plain
+            } else if isUnityFS(data) {
+                result = data
             } else {
                 result = nil
             }
