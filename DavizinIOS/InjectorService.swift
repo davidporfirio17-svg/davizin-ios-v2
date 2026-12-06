@@ -6,9 +6,14 @@ struct InjectorResult {
     let message: String
 }
 
-// MARK: - Injection diagnostics (log only)
+// MARK: - Injection diagnostics (visible log + activity log)
 fileprivate func sendErrorNotification(_ title: String, _ body: String) {
     NyxelActivityLog.record("\(title): \(body)")
+    let level: NyxelLogStore.Level
+    if title.lowercased().contains("error") { level = .error }
+    else if title.lowercased().contains("ok") || title.lowercased().contains("listo") { level = .info }
+    else { level = .warn }
+    NyxelLogStore.shared.append(level, "\(title) · \(body)")
 }
 
 private final class MCMContainerLookupResult {
@@ -331,9 +336,37 @@ class InjectorService {
     }
 
     /// Ruta del Worker para cada modo y juego (descarga desde KV).
-    /// Free Fire MAX usa slots base; Free Fire normal usa el sufijo _ff.
+    /// Free Fire MAX usa slots base; Free Fire normal usa el sufijo -ff.
     private static func remoteSlot(for mode: DavizinMode, game: DavizinGame) -> String {
         return game == .freeFire ? mode.id + "-ff" : mode.id
+    }
+
+    /// Busca el file ID correcto en la lista de archivos del login.
+    private static func fileIDFromCachedFiles(for mode: DavizinMode, game: DavizinGame) -> String? {
+        let modeLabel = mode.label.lowercased().trimmingCharacters(in: .whitespaces)
+        let modeId = mode.id.lowercased()
+        for file in KeyValidator.cachedFiles {
+            let label = (file.ipa_label ?? "").lowercased().trimmingCharacters(in: .whitespaces)
+            let fileId = (file.id ?? "").lowercased()
+            let name = (file.name ?? "").lowercased()
+            if label == modeLabel || label == modeId || fileId == modeId || name == modeId {
+                if let fid = file.id, !fid.isEmpty { return fid }
+            }
+        }
+        return nil
+    }
+
+    /// Genera las variantes de file ID a intentar para la descarga.
+    private static func downloadCandidates(for mode: DavizinMode, game: DavizinGame) -> [String] {
+        var candidates: [String] = []
+        if let cached = fileIDFromCachedFiles(for: mode, game: game) {
+            candidates.append(cached)
+        }
+        let slot = remoteSlot(for: mode, game: game)
+        if !candidates.contains(slot) { candidates.append(slot) }
+        let altSlot = game == .freeFire ? mode.id + "_ff" : mode.id
+        if !candidates.contains(altSlot) { candidates.append(altSlot) }
+        return candidates
     }
 
     /// Deriva una clave AES-256 temporal desde la sesión efímera del Worker.
@@ -388,77 +421,88 @@ class InjectorService {
     }
 
     /// Descarga el cache_res del modo desde el Worker. Devuelve el contenido YA DESCIFRADO.
+    /// Intenta múltiples IDs de archivo: primero desde la lista del login, luego remoteSlot.
     private static func downloadResource(for mode: DavizinMode, game: DavizinGame, key: String, hwid: String) -> Data? {
         guard !key.isEmpty else {
-            NyxelActivityLog.record("downloadResource: key vacía")
+            sendErrorNotification("Error", "Key vacía — sin autorización")
             return nil
         }
         guard let session = KeyValidator.currentSessionToken, !session.isEmpty else {
-            NyxelActivityLog.record("downloadResource: sin session token")
+            sendErrorNotification("Error", "Sin token de sesión — reloguea")
             return nil
         }
 
-        let fileID = remoteSlot(for: mode, game: game)
-        NyxelActivityLog.record("downloadResource: fileID=\(fileID) game=\(game == .freeFire ? "FF" : "FFMax")")
-        guard let url = URL(string: "\(kFilesBaseURL)\(fileID)") else {
-            NyxelActivityLog.record("downloadResource: URL inválida")
-            return nil
-        }
+        let candidates = downloadCandidates(for: mode, game: game)
+        let gameLabel = game == .freeFire ? "FF" : "FFMax"
+        sendErrorNotification("Descargando", "Archivo para \(mode.id) (\(gameLabel)) — \(candidates.count) ruta(s)")
 
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
-        request.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
-        request.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
-        KeyValidator.applySecurityHeaders(to: &request)
-        request.timeoutInterval = 20
+        for fileID in candidates {
+            guard let url = URL(string: "\(kFilesBaseURL)\(fileID)") else { continue }
 
-        let udid = KeyValidator.getDeviceHWID()
-        let body: [String: String] = ["key": key, "udid": udid]
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
+            request.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
+            request.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
+            KeyValidator.applySecurityHeaders(to: &request)
+            request.timeoutInterval = 20
 
-        let semaphore = DispatchSemaphore(value: 0)
-        var result: Data?
+            let udid = KeyValidator.getDeviceHWID()
+            let body: [String: String] = ["key": key, "udid": udid]
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-        let task = NyxelCertPinning.shared.session.dataTask(with: request) { data, response, error in
-            defer { semaphore.signal() }
-            if let error = error {
-                NyxelActivityLog.record("downloadResource: error de red — \(error.localizedDescription)")
-                return
-            }
-            guard let http = response as? HTTPURLResponse else {
-                NyxelActivityLog.record("downloadResource: sin respuesta HTTP")
-                return
-            }
-            guard http.statusCode == 200 else {
-                let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                NyxelActivityLog.record("downloadResource: HTTP \(http.statusCode) — \(body.prefix(200))")
-                return
-            }
-            guard let data = data, data.count > 28 else {
-                NyxelActivityLog.record("downloadResource: respuesta vacía o muy pequeña (\(data?.count ?? 0) bytes)")
-                return
-            }
+            let semaphore = DispatchSemaphore(value: 0)
+            var result: Data?
+            var lastError: String?
 
-            if let replaceTarget = http.value(forHTTPHeaderField: "x-nyxel-replace-target") {
-                let decoded = replaceTarget.removingPercentEncoding ?? replaceTarget
-                if !decoded.isEmpty {
-                    let defaultsKey = game == .freeFireMax ? "dz_active_dest_max" : "dz_active_dest_normal"
-                    UserDefaults.standard.set(decoded, forKey: defaultsKey)
+            let task = NyxelCertPinning.shared.session.dataTask(with: request) { data, response, error in
+                defer { semaphore.signal() }
+                if let error = error {
+                    lastError = "Red: \(error.localizedDescription)"
+                    return
+                }
+                guard let http = response as? HTTPURLResponse else {
+                    lastError = "Sin respuesta HTTP"
+                    return
+                }
+                guard http.statusCode == 200 else {
+                    let respBody = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    lastError = "HTTP \(http.statusCode): \(String(respBody.prefix(120)))"
+                    return
+                }
+                guard let data = data, data.count > 28 else {
+                    lastError = "Respuesta vacía (\(data?.count ?? 0) bytes)"
+                    return
+                }
+
+                if let replaceTarget = http.value(forHTTPHeaderField: "x-nyxel-replace-target") {
+                    let decoded = replaceTarget.removingPercentEncoding ?? replaceTarget
+                    if !decoded.isEmpty {
+                        let defaultsKey = game == .freeFireMax ? "dz_active_dest_max" : "dz_active_dest_normal"
+                        UserDefaults.standard.set(decoded, forKey: defaultsKey)
+                    }
+                }
+
+                if let plain = decrypt(data, session: session), isUnityFS(plain) {
+                    result = plain
+                } else if isUnityFS(data) {
+                    result = data
+                } else {
+                    lastError = "Archivo descargado no válido (no es UnityFS, \(data.count) bytes)"
                 }
             }
+            task.resume()
+            _ = semaphore.wait(timeout: .now() + 22)
 
-            if let plain = decrypt(data, session: session), isUnityFS(plain) {
-                result = plain
-            } else if isUnityFS(data) {
-                result = data
-            } else {
-                result = nil
+            if let result = result {
+                sendErrorNotification("OK", "Descargado vía /files/\(fileID) (\(result.count) bytes)")
+                return result
             }
+            sendErrorNotification("Descargando", "Ruta /files/\(fileID) falló: \(lastError ?? "timeout")")
         }
-        task.resume()
-        _ = semaphore.wait(timeout: .now() + 22)
-        return result
+
+        sendErrorNotification("Error", "Ninguna ruta de descarga funcionó para \(mode.id)")
+        return nil
     }
 
     static func checkIsInjected(bundleID: String) -> Bool {

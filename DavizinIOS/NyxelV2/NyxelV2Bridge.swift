@@ -35,6 +35,7 @@ final class NyxelV2Bridge: ObservableObject {
         let v = NyxelDeviceInfo.versionTuple
         let method = NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild) ? "AirLift" : "MCM"
         NyxelActivityLog.record("V2Bridge: login iniciado — build=\(KeyValidator.getAppBuild()) iOS=\(NyxelDeviceInfo.osVersion) device=\(NyxelDeviceInfo.displayMachineName) método=\(method)")
+        NyxelLogStore.shared.append(.info, "Login · build \(KeyValidator.getAppBuild()) · iOS \(NyxelDeviceInfo.osVersion) · \(method)")
 
         KeyValidator.validate(key: upperKey) { [weak self] success, message, remaining, _ in
             DispatchQueue.main.async {
@@ -54,13 +55,20 @@ final class NyxelV2Bridge: ObservableObject {
                     let modeCount = DavizinModeCatalog.enabledModes(for: self.selectedGame).count
                     let fileCount = KeyValidator.cachedFiles.count
                     NyxelActivityLog.record("V2Bridge: sesión activa — \(remaining)s restantes, \(modeCount) modos, \(fileCount) archivos")
+                    NyxelLogStore.shared.append(.info, "Sesión activa · \(modeCount) modos · \(fileCount) archivos · \(remaining)s")
+                    if fileCount == 0 {
+                        NyxelLogStore.shared.append(.warn, "Worker no envió archivos — verifica el catálogo")
+                    }
                     completion(true, nil)
                 } else {
+                    let errMsg: String
                     if KeyValidator.lastValidationWasVersionUnavailable {
-                        completion(false, "Versión no disponible (build \(KeyValidator.getAppBuild()))")
+                        errMsg = "Versión no disponible (build \(KeyValidator.getAppBuild()))"
                     } else {
-                        completion(false, message ?? "Key inválida")
+                        errMsg = message ?? "Key inválida"
                     }
+                    NyxelLogStore.shared.append(.error, "Login fallido · \(errMsg)")
+                    completion(false, errMsg)
                 }
             }
         }
@@ -169,6 +177,7 @@ final class NyxelV2Bridge: ObservableObject {
             let v = NyxelDeviceInfo.versionTuple
             let method = NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild) ? "AirLift" : "MCM"
             NyxelActivityLog.record("V2Bridge: inyeccion iniciada game=\(game.rawValue) mode=\(mode.id) iOS=\(NyxelDeviceInfo.osVersion) método=\(method)")
+            NyxelLogStore.shared.append(.info, "Inyección · modo=\(mode.id) · juego=\(game.rawValue) · \(method)")
 
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let result = InjectorService.inject(game: game, mode: mode, key: key, hwid: hwid)
@@ -181,9 +190,11 @@ final class NyxelV2Bridge: ObservableObject {
                         NyxelInjectCounter.shared.bump()
                         NyxelCleanupFlow.markInjectionSucceeded(for: game)
                         NyxelActivityLog.record("V2Bridge: inyeccion completada OK — \(mode.id) vía \(method)")
+                        NyxelLogStore.shared.append(.info, "Inyección OK · \(mode.id) · \(method)")
                     } else {
                         self.operationState = .failed(result.message)
                         NyxelActivityLog.record("V2Bridge: inyeccion falló — \(result.message)")
+                        NyxelLogStore.shared.append(.error, "Inyección FAIL · \(result.message)")
                     }
                     completion(result.success, result.message)
                 }

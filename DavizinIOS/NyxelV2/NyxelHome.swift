@@ -1015,14 +1015,14 @@ private struct NyxelCuentaView: View {
                 .padding(.vertical, 18)
             } else {
                 VStack(spacing: 8) {
-                    ForEach(store.entries.suffix(8)) { entry in
+                    ForEach(store.entries.suffix(30)) { entry in
                         logLineFromStore(entry)
                     }
                 }
                 .padding(.top, 4)
             }
 
-            Text("Los logs aparecerán aquí cuando el motor haga su trabajo. Por ahora son de prueba.")
+            Text("Motor NX-v2 · los eventos aparecen en tiempo real.")
                 .font(.system(size: 11))
                 .foregroundStyle(Color.white.opacity(0.4))
                 .fixedSize(horizontal: false, vertical: true)
