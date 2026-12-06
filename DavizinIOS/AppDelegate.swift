@@ -41,6 +41,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         UNUserNotificationCenter.current().delegate = self
         clearLegacyInjectionNotifications()
         application.logNyxelLaunchInfo()
+
+        // NyxelV2 UI activada por defecto
+        if UserDefaults.standard.object(forKey: "nyxel_use_v2_ui") == nil {
+            UserDefaults.standard.set(true, forKey: "nyxel_use_v2_ui")
+        }
+
         return true
     }
 
