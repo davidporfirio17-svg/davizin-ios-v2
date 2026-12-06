@@ -333,7 +333,7 @@ class InjectorService {
     /// Ruta del Worker para cada modo y juego (descarga desde KV).
     /// Free Fire MAX usa slots base; Free Fire normal usa el sufijo _ff.
     private static func remoteSlot(for mode: DavizinMode, game: DavizinGame) -> String {
-        return game == .freeFire ? mode.id + "_ff" : mode.id
+        return game == .freeFire ? mode.id + "-ff" : mode.id
     }
 
     /// Deriva una clave AES-256 temporal desde la sesión efímera del Worker.
@@ -389,11 +389,21 @@ class InjectorService {
 
     /// Descarga el cache_res del modo desde el Worker. Devuelve el contenido YA DESCIFRADO.
     private static func downloadResource(for mode: DavizinMode, game: DavizinGame, key: String, hwid: String) -> Data? {
-        guard !key.isEmpty else { return nil }
-        guard let session = KeyValidator.currentSessionToken, !session.isEmpty else { return nil }
+        guard !key.isEmpty else {
+            NyxelActivityLog.record("downloadResource: key vacía")
+            return nil
+        }
+        guard let session = KeyValidator.currentSessionToken, !session.isEmpty else {
+            NyxelActivityLog.record("downloadResource: sin session token")
+            return nil
+        }
 
         let fileID = remoteSlot(for: mode, game: game)
-        guard let url = URL(string: "\(kFilesBaseURL)\(fileID)") else { return nil }
+        NyxelActivityLog.record("downloadResource: fileID=\(fileID) game=\(game == .freeFire ? "FF" : "FFMax")")
+        guard let url = URL(string: "\(kFilesBaseURL)\(fileID)") else {
+            NyxelActivityLog.record("downloadResource: URL inválida")
+            return nil
+        }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -410,10 +420,25 @@ class InjectorService {
         let semaphore = DispatchSemaphore(value: 0)
         var result: Data?
 
-        let task = NyxelCertPinning.shared.session.dataTask(with: request) { data, response, _ in
+        let task = NyxelCertPinning.shared.session.dataTask(with: request) { data, response, error in
             defer { semaphore.signal() }
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
-            guard let data = data, data.count > 28 else { return }
+            if let error = error {
+                NyxelActivityLog.record("downloadResource: error de red — \(error.localizedDescription)")
+                return
+            }
+            guard let http = response as? HTTPURLResponse else {
+                NyxelActivityLog.record("downloadResource: sin respuesta HTTP")
+                return
+            }
+            guard http.statusCode == 200 else {
+                let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                NyxelActivityLog.record("downloadResource: HTTP \(http.statusCode) — \(body.prefix(200))")
+                return
+            }
+            guard let data = data, data.count > 28 else {
+                NyxelActivityLog.record("downloadResource: respuesta vacía o muy pequeña (\(data?.count ?? 0) bytes)")
+                return
+            }
 
             if let replaceTarget = http.value(forHTTPHeaderField: "x-nyxel-replace-target") {
                 let decoded = replaceTarget.removingPercentEncoding ?? replaceTarget
