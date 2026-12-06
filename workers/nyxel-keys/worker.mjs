@@ -206,10 +206,11 @@ async function apiLogin(req, env, ctxw) {
   if (st === 'expired') return fail('KEY_EXPIRED', 'Tu key ya venció');
   if (cfg.pauseAll.on) return fail('KEY_PAUSED', 'Las keys están pausadas por un momento. Tu tiempo no corre.');
   if (st === 'paused') return fail('KEY_PAUSED', 'Key pausada. Tu tiempo no corre. Contacta a soporte.');
-  if (rec.udid && rec.udid !== udid && !rec.unlimitedDevices) return fail('KEY_OTHER_DEVICE', 'Esta key ya está vinculada a otro dispositivo');
+  if (rec.udid && rec.udid !== udid ) return fail('KEY_OTHER_DEVICE', 'Esta key ya está vinculada a otro dispositivo');
 
   const t = ctx.t;
   const info = { model: clip(b.model, 40), ios: clip(b.ios, 20), build: clip(b.build, 20) };
+  const hwid = clip(String(b.hwid ?? '').replace(/[^A-Za-z0-9-]/g, ''), 64);
   let u = await getJSON(env, UP + udid);
   if (!u) {
     u = { status: 'pending', created: t, lastSeen: t, key, ...info };
@@ -231,7 +232,7 @@ async function apiLogin(req, env, ctxw) {
     if (first || bind) addHist(rec, 'app', `${first ? 'Activada' : 'Vinculada'} en ${info.model || 'iPhone'} · ${udid.slice(0, 8)}…`, t);
     rec.uses = (rec.uses || 0) + 1;
     rec.lastSeen = t;
-    rec.device = { ...(rec.device || {}), ...info };
+    rec.device = { ...(rec.device || {}), ...info, ...(hwid ? { hwid } : {}) };
     await putJSON(env, KP + key, rec);
     if (first) await ev(env, 'key_activada', `${key} · ${udid}`);
   }
@@ -589,7 +590,7 @@ async function viewKey(env, me, url) {
   const kv = (l, v, c = '') => `<div class="${c}"><span class="mut small">${l}</span><b>${v}</b></div>`;
   const info = `<div class="kv">${kv('Estado', `<span class="chip c-${s}">${STATE_LABEL[s]}${s === 'paused' && !r.paused ? ' · VENDEDOR' : ''}</span>`)}${kv('Plan', planLabel(d))}${kv('Duración total', d ? fmtDur(d) : 'Permanente')}${kv(r.activated ? 'Restante' : 'Sin empezar', fmtDur(rem))}
     ${kv('Creada', fmtDate(r.created))}${kv('Activada', fmtDate(r.activated))}${kv('Vence', s === 'paused' ? 'congelada' : fmtDate(exp))}${kv('Tiempo congelado (pausas)', frozen ? fmtDur(frozen) : '—')}
-    ${kv('UDID', r.udid ? `<span class="mono small">${esc(r.udid)}</span>${u ? ` <span class="chip c-${u.status}">${STATE_LABEL[u.status]}</span>` : ''}` : r.hwid ? 'Dispositivo anterior' : '—', 'wide2')}${kv('iPhone', esc([r.device?.model, r.device?.ios && 'iOS ' + r.device.ios].filter(Boolean).join(' · ') || '—'))}${kv('Usos', r.uses || 0)}${kv('Último uso', fmtDate(r.lastSeen))}
+    ${kv('UDID', r.udid ? `<span class="mono small">${esc(r.udid)}</span>${u ? ` <span class="chip c-${u.status}">${STATE_LABEL[u.status]}</span>` : ''}` : r.hwid ? 'Dispositivo anterior' : '—', 'wide2')}${kv('HWID', r.device?.hwid ? `<span class="mono small">${esc(r.device.hwid)}</span>` : '—', 'wide2')}${kv('iPhone', esc([r.device?.model, r.device?.ios && 'iOS ' + r.device.ios].filter(Boolean).join(' · ') || '—'))}${kv('Usos', r.uses || 0)}${kv('Último uso', fmtDate(r.lastSeen))}
     ${kv('Vendedor', esc(r.vendor || '—'))}${kv('Creada por', esc(r.soldBy || '—'))}${kv('Precio', money(r.price))}${kv('Prueba', r.trial ? 'Sí' : 'No')}</div>`;
   const acts = `<div class="acts"><button class="btn sm ghost" data-copy="${esc(key)}">Copiar key</button>
     ${s === 'expired' ? '' : r.paused ? postBtn('/keys/act', { key, a: 'resume', ret }, 'Reanudar', 'ok') : postBtn('/keys/act', { key, a: 'pause', ret }, 'Pausar', 'warn')}
@@ -847,7 +848,7 @@ const safeRet = s => /^\/keys(\/ver)?(\?[A-Za-z0-9=&%._~!'()*-]*)?$/.test(s) ? s
 function applyKeyAction(rec, a, me, t, days, ctx) {
   if (a === 'pause') { if (rec.paused) return { err: 'ya estaba pausada' }; setKeyPaused(rec, true, t); return 'pausada: su tiempo está congelado'; }
   if (a === 'resume') { if (!rec.paused) return { err: 'no estaba pausada' }; setKeyPaused(rec, false, t); return 'reanudada'; }
-  if (a === 'reset') { if (!rec.udid && !rec.hwid) return { err: 'no tenía dispositivo' }; rec.udid = ''; rec.hwid = ''; return 'liberada: se puede usar en otro iPhone'; }
+  if (a === 'reset') { if (!rec.udid && !rec.hwid) return { err: 'no tenía dispositivo' }; rec.udid = ''; rec.hwid = ''; if (rec.device) delete rec.device.hwid; return 'liberada: se puede usar en otro iPhone'; }
   if (a === 'add' && me.admin) {
     if (!isFinite(days) || !days) return { err: 'pon cuántos días sumar' };
     const cur = durSec(rec);
