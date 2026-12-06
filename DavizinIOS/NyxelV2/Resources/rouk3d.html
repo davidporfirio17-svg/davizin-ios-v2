@@ -736,27 +736,25 @@
     {n:'Chest Shot',d:'Mira al pecho',zone:'pecho'}
   ];
 
-  window.NYXEL_setModes=function(modes){
+  window._nyxelShowChips=function(modes){
     Object.keys(CHIP_MAP).forEach(function(z){
       var el=document.getElementById(CHIP_MAP[z]);
       if(el)el.style.display='none';
     });
     if(!modes||!modes.length)return;
-    var first=null;
+    var seenZones={};
     modes.forEach(function(m){
-      var zone=m.id||detectZone(m.label||'');
+      var zone=m.id||detectZone(m.label||m.name||'');
+      if(seenZones[zone])return;
+      seenZones[zone]=true;
       var chipId=CHIP_MAP[zone];
       if(!chipId)return;
       var el=document.getElementById(chipId);
       if(!el)return;
-      if(m.label){el.childNodes[1].textContent=m.label;}
+      var lbl=m.label||m.name||zone;
+      el.childNodes[1].textContent=lbl;
       el.style.display='';
-      if(!first)first=zone;
     });
-    if(first&&window.selectZoneByName){
-      var el=document.getElementById(CHIP_MAP[first]);
-      if(el)selectZoneByName(el,first);
-    }
   };
 
   // SVG inline tipo grafiti holográfico (gradientes + glow) — se usa como
@@ -1215,7 +1213,17 @@
   window.NYXEL_setModes=function(json){
     var arr;try{arr=(typeof json==='string')?JSON.parse(json):json;}catch(e){return;}
     if(!arr)return;
-    renderOptions(arr.map(function(m){return{id:m.id,name:m.name||m.id,sub:m.sub||'',zone:detectZone(m.name||m.id)};}));
+    var items=arr.map(function(m){
+      var name=m.label||m.name||m.id;
+      return{id:m.id,name:name,sub:m.sub||'',zone:m.id||detectZone(name)};
+    });
+    renderOptions(items);
+    if(window._nyxelShowChips) window._nyxelShowChips(arr);
+    if(items.length>0 && window.selectZoneByName){
+      var firstZone=items[0].zone;
+      var chipId=CHIP_MAP[firstZone];
+      if(chipId){var el=document.getElementById(chipId);if(el)selectZoneByName(el,firstZone);}
+    }
   };
 
   var holdbtn=document.getElementById('holdbtn'),fill=document.getElementById('holdfill'),

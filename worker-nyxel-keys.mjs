@@ -267,7 +267,7 @@ async function apiLogin(req, env, ctxw) {
       remaining_seconds: remainingSec(rec, ctx), udid_status: u.status, server_time: t,
       notice: noticeOf(cfg), whatsapp: cfg.whatsapp || '',
       game_env: rec.device?.env || null, game: gameOf(cfg), app: appOf(cfg),
-      files, modes: modesForClient(modes)
+      files, modes: modesForClient(modes, files)
     }
   });
 }
@@ -289,7 +289,7 @@ async function apiLogs(req, env) {
 async function apiConfig(env) {
   const cfg = await getCfg(env);
   const [files, modes] = await Promise.all([fileClientList(env), getModes(env)]);
-  return json({ success: true, data: { notice: noticeOf(cfg), whatsapp: cfg.whatsapp || '', maintenance: cfg.maintenance.on ? (cfg.maintenance.msg || 'Mantenimiento') : null, keys_paused: !!cfg.pauseAll.on, game: gameOf(cfg), app: appOf(cfg), files, modes: modesForClient(modes) } });
+  return json({ success: true, data: { notice: noticeOf(cfg), whatsapp: cfg.whatsapp || '', maintenance: cfg.maintenance.on ? (cfg.maintenance.msg || 'Mantenimiento') : null, keys_paused: !!cfg.pauseAll.on, game: gameOf(cfg), app: appOf(cfg), files, modes: modesForClient(modes, files) } });
 }
 async function apiFile(req, env, id) {
   let b; try { b = await req.json(); } catch { return fail('BAD_REQUEST', 'Solicitud inválida', 400); }
@@ -1505,8 +1505,14 @@ async function getModes(env) {
 async function putModes(env, modes) {
   await putJSON(env, MODES_KEY, modes);
 }
-function modesForClient(modes) {
-  return modes.filter(m => m.enabled !== false).map(m => ({
+function modesForClient(modes, files) {
+  const fileZones = new Set();
+  for (const f of (files || [])) {
+    const lbl = (f.ipa_label || f.name || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (lbl) fileZones.add(lbl);
+  }
+  const hasFiles = fileZones.size > 0;
+  return modes.filter(m => m.enabled !== false && (!hasFiles || fileZones.has(m.id))).map(m => ({
     id: m.id, label: m.label || m.id, enabled: m.enabled !== false,
     noticeTitle: m.noticeTitle || '', noticeBody: m.noticeBody || '',
     noticeLevel: m.noticeLevel || 'yellow', noticeEnabled: !!m.noticeEnabled,
