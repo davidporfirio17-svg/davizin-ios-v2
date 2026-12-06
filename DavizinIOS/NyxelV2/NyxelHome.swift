@@ -528,7 +528,7 @@ private struct NyxelManualButtons: View {
             }
             actionPill(label: "LIMPIAR", icon: "trash.fill", primary: false, enabled: true) {
                 HapticsService.light()
-                SoundService.shared.playDeactivationVoice()
+                SoundService.shared.playClick()
                 NyxelLogStore.shared.append(.info, "LIMPIAR · asset restaurado (simulado)")
                 NyxelNotify.deactivated()
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { isActive = false }
@@ -1281,7 +1281,7 @@ private struct NyxelShortcutsCard: View {
                 }
                 shortcut(icon: "trash.fill", label: "Limpiar") {
                     HapticsService.light()
-                    SoundService.shared.playDeactivationVoice()
+                    SoundService.shared.playClick()
                     NyxelLogStore.shared.append(.info, "LIMPIAR (atajo) · asset restaurado (simulado)")
                     NyxelNotify.deactivated()
                 }
