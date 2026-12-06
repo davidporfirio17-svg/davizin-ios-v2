@@ -120,6 +120,20 @@ jobs:
             puts "Added NyxelV2/Design: #{basename}"
           end
 
+          # Add NyxelV2/Resources (HTML, GLB, PNG)
+          v2_res_group = v2_group["Resources"]
+          if v2_res_group.nil?
+            v2_res_group = v2_group.new_group("Resources", "Resources")
+          end
+
+          Dir.glob("DavizinIOS/NyxelV2/Resources/*.{html,glb,png,jpg,json}").sort.each do |file|
+            basename = File.basename(file)
+            next if v2_res_group.files.any? { |f| f.path == basename }
+            file_ref = v2_res_group.new_file(basename)
+            target.resources_build_phase.add_file_reference(file_ref)
+            puts "Added NyxelV2/Resources: #{basename}"
+          end
+
           project.save
           puts "Project saved."
         RUBY
