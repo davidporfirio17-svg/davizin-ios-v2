@@ -1,0 +1,1 @@
+{"main_module":"worker.mjs","compatibility_date":"2026-11-01","bindings":[{"type":"kv_namespace","name":"KEYS","namespace_id":"0596c3d4c2f5436cbb1aeb71b0b06c93"}],"keep_bindings":["secret_text"]}
