@@ -149,13 +149,9 @@ final class NyxelV2Bridge: ObservableObject {
                     ? "\(self.selectedGame == .freeFireMax ? "Free Fire MAX" : "Free Fire") detectado"
                     : "Juego no instalado"
 
-                // 3. Game closed check — verify not currently injected or running
-                let isCurrentlyInjected = InjectorService.checkIsInjected(bundleID: bundleID)
-                result.gameOk = !isCurrentlyInjected
-                result.gameDetail = result.gameOk
-                    ? "Listo para inyectar"
-                    : "Ya inyectado — limpia primero"
-                self.isInjected = isCurrentlyInjected
+                // 3. Game status — always allow injection
+                result.gameOk = true
+                result.gameDetail = "Listo para inyectar"
 
                 completion(result)
             }
