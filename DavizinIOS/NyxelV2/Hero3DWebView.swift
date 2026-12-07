@@ -105,6 +105,11 @@ struct Hero3DWebView: UIViewRepresentable {
         /// hay ninguno, la sección se oculta en el HTML. Cada card espera la
         /// imagen vía NYXEL_setHoloImage; sin imagen, el thumb queda vacío.
         func populateHolos(in webView: WKWebView) {
+            // Dump exhaustivo de TODOS los files cacheados para saber por qué
+            // campo marca el worker un holograma. Ver después de login.
+            for (i, f) in KeyValidator.cachedFiles.enumerated() {
+                NyxelActivityLog.record("Holo[dbg] file[\(i)] id=\(f.id ?? "nil") name=\(f.name ?? "nil") label=\(f.ipa_label ?? "nil") mime=\(f.mime ?? "nil") route=\(f.route ?? "nil") replaces=\(f.replaces ?? "nil") size=\(f.size ?? -1)")
+            }
             let holoFiles = KeyValidator.cachedFiles.filter { Self.isHoloFile($0) }
             NyxelActivityLog.record("Holo: \(holoFiles.count) holograma(s) detectado(s) de \(KeyValidator.cachedFiles.count) files")
 
