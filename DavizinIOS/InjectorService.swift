@@ -365,10 +365,12 @@ class InjectorService {
         if let cached = fileIDFromCachedFiles(for: mode, game: game) {
             candidates.append(cached)
         }
-        let slot = remoteSlot(for: mode, game: game)
-        if !candidates.contains(slot) { candidates.append(slot) }
-        let altSlot = game == .freeFire ? mode.id + "_ff" : mode.id
-        if !candidates.contains(altSlot) { candidates.append(altSlot) }
+        let baseId = mode.id
+        if !candidates.contains(baseId) { candidates.append(baseId) }
+        if game == .freeFire {
+            let ffSlot = baseId + "-ff"
+            if !candidates.contains(ffSlot) { candidates.append(ffSlot) }
+        }
         return candidates
     }
 
