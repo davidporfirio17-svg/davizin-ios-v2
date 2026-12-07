@@ -322,25 +322,31 @@ class InjectorService {
         // iOS 27+: bad_query + lectura directa PRIMERO (sobre el path REAL),
         // AirLift solo como fallback y una sola vez por sesión (evita cuelgues).
         if pairingRequired {
+            var badQueryNote = "bad_query no intentado (container vacío)"
+            var grantNote = ""
             if !container.isEmpty {
                 NyxelActivityLog.record("DIAG iOS 27+ bad_query read directo para \(relPath)")
                 let handleRoot = DavizinGrantContainerAccess(container)
                 let handleDir = DavizinGrantContainerAccess(parentDir)
                 let handleFile = DavizinGrantContainerAccess(fullPath)
+                grantNote = "grants root=\(handleRoot) dir=\(handleDir) file=\(handleFile)"
                 defer {
                     DavizinReleaseContainerGrant(handleFile)
                     DavizinReleaseContainerGrant(handleDir)
                     DavizinReleaseContainerGrant(handleRoot)
                 }
+                let exists = FileManager.default.fileExists(atPath: fullPath)
                 do {
                     let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
                     NyxelActivityLog.record("DIAG iOS 27+ bad_query read OK bytes=\(data.count)")
                     return data
                 } catch {
-                    NyxelActivityLog.record("DIAG iOS 27+ bad_query read failed: \(error.localizedDescription), trying AirLift fallback")
+                    badQueryNote = "bad_query falló (existe=\(exists), \(grantNote)): \(error.localizedDescription)"
+                    NyxelActivityLog.record("DIAG iOS 27+ \(badQueryNote), trying AirLift fallback")
                 }
             }
 
+            var airLiftNote = "AirLift no disponible"
             if NixelAirLiftFileChannel.isAvailable && !Self.airLiftFailedOnce {
                 switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
                 case .success(let data):
@@ -348,14 +354,15 @@ class InjectorService {
                     return data
                 case .failure(let error):
                     Self.airLiftFailedOnce = true
+                    airLiftNote = "AirLift falló: \(error.message)"
                     NyxelActivityLog.record("DIAG AirLift fallback read also failed: \(error.message)")
                 }
             } else if Self.airLiftFailedOnce {
+                airLiftNote = "AirLift saltado (falló antes)"
                 NyxelActivityLog.record("DIAG AirLift read skipped (failed previously in this session)")
             }
 
-            let detail = container.isEmpty ? "container vacío, sin bad_query ni AirLift" : "bad_query y AirLift fallaron"
-            onFailure?(detail)
+            onFailure?("\(badQueryNote) | \(airLiftNote)")
             return nil
         }
 
@@ -628,6 +635,10 @@ class InjectorService {
 		defer { NyxelActivityLog.record("inject() completó (defer)") }
 
 		DavizinMCMResetDiagnostic()
+		// Cada intento arranca con AirLift habilitado: el guard solo debe evitar
+		// reintentos DENTRO de una misma inyección, no quedar pegado entre intentos
+		// y bloquear el único canal de lectura que funciona en el dispositivo.
+		Self.airLiftFailedOnce = false
 		NyxelActivityLog.record("inject() iniciando")
 
 		do {
@@ -771,7 +782,10 @@ class InjectorService {
             originalWasMissing = false
             NyxelActivityLog.record("Respaldo de seguridad guardado (\(original.count) bytes)")
         } else if requiresPairingTransportOnCurrentDevice() {
-            sendErrorNotification("Error", "Lectura de original fallida")
+            let destExists = fm.fileExists(atPath: destPath)
+            let detail = originalReadFailure ?? "sin detalle"
+            sendErrorNotification("Error", "Lectura original falló · \(detail) · destExiste=\(destExists)")
+            NyxelActivityLog.record("DIAG lectura original fallida — relPath=\(activeRel) container=\(container) destExiste=\(destExists) motivo=\(detail)")
             return InjectorResult(success: false, message: "No se pudo leer el archivo original. Revisa la conexión y vuelve a intentar.")
         } else if !fm.fileExists(atPath: destPath) {
             originalWasMissing = true
