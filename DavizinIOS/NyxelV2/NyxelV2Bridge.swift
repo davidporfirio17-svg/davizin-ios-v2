@@ -192,28 +192,58 @@ final class NyxelV2Bridge: ObservableObject {
             let hwid = self.sessionHWID
 
             let v = NyxelDeviceInfo.versionTuple
-            let method = NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild) ? "AirLift" : "MCM"
+            let needsAirLift = NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild)
+            let method = needsAirLift ? "AirLift" : "MCM"
             NyxelActivityLog.record("V2Bridge: inyeccion iniciada game=\(game.rawValue) mode=\(mode.id) iOS=\(NyxelDeviceInfo.osVersion) método=\(method)")
             NyxelLogStore.shared.append(.info, "Inyección · modo=\(mode.id) · juego=\(game.rawValue) · \(method)")
 
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let result = InjectorService.inject(game: game, mode: mode, key: key, hwid: hwid)
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.operationInFlight = false
-                    if result.success {
-                        self.operationState = .succeeded(result.message)
-                        self.isInjected = true
-                        NyxelInjectCounter.shared.bump()
-                        NyxelCleanupFlow.markInjectionSucceeded(for: game)
-                        NyxelActivityLog.record("V2Bridge: inyeccion completada OK — \(mode.id) vía \(method)")
-                        NyxelLogStore.shared.append(.info, "Inyección OK · \(mode.id) · \(method)")
-                    } else {
-                        self.operationState = .failed(result.message)
-                        NyxelActivityLog.record("V2Bridge: inyeccion falló — \(result.message)")
-                        NyxelLogStore.shared.append(.error, "Inyección FAIL · \(result.message)")
+            let runInject = { [weak self] in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = InjectorService.inject(game: game, mode: mode, key: key, hwid: hwid)
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        self.operationInFlight = false
+                        if result.success {
+                            self.operationState = .succeeded(result.message)
+                            self.isInjected = true
+                            NyxelInjectCounter.shared.bump()
+                            NyxelCleanupFlow.markInjectionSucceeded(for: game)
+                            NyxelActivityLog.record("V2Bridge: inyeccion completada OK — \(mode.id) vía \(method)")
+                            NyxelLogStore.shared.append(.info, "Inyección OK · \(mode.id) · \(method)")
+                        } else {
+                            self.operationState = .failed(result.message)
+                            NyxelActivityLog.record("V2Bridge: inyeccion falló — \(result.message)")
+                            NyxelLogStore.shared.append(.error, "Inyección FAIL · \(result.message)")
+                        }
+                        completion(result.success, result.message)
                     }
-                    completion(result.success, result.message)
+                }
+            }
+
+            // iOS 27+: AirLift necesita el túnel VPN loopback y que RSD responda por TCP
+            // 49152 ANTES de leer/escribir. La UI NyxelV2 antes iba directo a inyectar y
+            // AirLift expiraba ("raw RPPairing timed out"). Se arranca el túnel primero.
+            guard needsAirLift else {
+                runInject()
+                return
+            }
+
+            NyxelLogStore.shared.append(.info, "Conectando túnel AirLift (RSD)…")
+            NixelHybridCoordinator.startForAirLift { [weak self] result in
+                switch result {
+                case .success:
+                    NyxelLogStore.shared.append(.info, "Túnel RSD listo")
+                    runInject()
+                case .failure(let error):
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        self.operationInFlight = false
+                        let msg = "Túnel AirLift no listo: \(error.localizedDescription)"
+                        self.operationState = .failed(msg)
+                        NyxelActivityLog.record("V2Bridge: túnel AirLift falló — \(error.localizedDescription)")
+                        NyxelLogStore.shared.append(.error, msg)
+                        completion(false, msg)
+                    }
                 }
             }
         }
@@ -233,19 +263,47 @@ final class NyxelV2Bridge: ObservableObject {
 
         NyxelActivityLog.record("V2Bridge: limpieza iniciada game=\(game.rawValue)")
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = InjectorService.uninject(game: game)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.operationInFlight = false
-                if result.success {
-                    self.operationState = .succeeded(result.message)
-                    self.isInjected = false
-                    NyxelCleanupFlow.markCleaningSucceeded(for: game)
-                } else {
-                    self.operationState = .failed(result.message)
+        let runClean = { [weak self] in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = InjectorService.uninject(game: game)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.operationInFlight = false
+                    if result.success {
+                        self.operationState = .succeeded(result.message)
+                        self.isInjected = false
+                        NyxelCleanupFlow.markCleaningSucceeded(for: game)
+                    } else {
+                        self.operationState = .failed(result.message)
+                    }
+                    completion(result.success, result.message)
                 }
-                completion(result.success, result.message)
+            }
+        }
+
+        // LIMPIAR también lee/escribe por AirLift en iOS 27: necesita el túnel RSD.
+        let v = NyxelDeviceInfo.versionTuple
+        let needsAirLift = NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild)
+        guard needsAirLift else {
+            runClean()
+            return
+        }
+
+        NyxelLogStore.shared.append(.info, "Conectando túnel AirLift (RSD)…")
+        NixelHybridCoordinator.startForAirLift { [weak self] result in
+            switch result {
+            case .success:
+                NyxelLogStore.shared.append(.info, "Túnel RSD listo")
+                runClean()
+            case .failure(let error):
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.operationInFlight = false
+                    let msg = "Túnel AirLift no listo: \(error.localizedDescription)"
+                    self.operationState = .failed(msg)
+                    NyxelLogStore.shared.append(.error, msg)
+                    completion(false, msg)
+                }
             }
         }
     }
