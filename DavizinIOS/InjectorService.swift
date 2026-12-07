@@ -153,13 +153,6 @@ private func requiresPairingTransportOnCurrentDevice() -> Bool {
 class InjectorService {
     private static let mcmLookupQueue = DispatchQueue(label: "com.davizin.mcm-container-lookup", qos: .userInitiated)
 
-    // Si la lectura AirLift ya falló/colgó una vez en esta sesión, no se vuelve a
-    // intentar: evita que inject() se quede atascado esperando un canal muerto.
-    private static let kAirLiftFailedKey = "dz_airlift_failed_session"
-    private static var airLiftFailedOnce: Bool {
-        get { UserDefaults.standard.bool(forKey: kAirLiftFailedKey) }
-        set { UserDefaults.standard.set(newValue, forKey: kAirLiftFailedKey) }
-    }
 
     // Cache del container real para que inyecciones sucesivas no esperen MCM/Discovery.
     private static func cachedContainerPath(for bundleID: String) -> String? {
@@ -319,51 +312,23 @@ class InjectorService {
         let pairingRequired = requiresPairingTransportOnCurrentDevice()
         NyxelActivityLog.record("DIAG readFromContainer relPath=\(relPath) pairingRequired=\(pairingRequired)")
 
-        // iOS 27+: bad_query + lectura directa PRIMERO (sobre el path REAL),
-        // AirLift solo como fallback y una sola vez por sesión (evita cuelgues).
+        // iOS 27+: AirLift directo (bad_query no autoriza en iOS 27).
         if pairingRequired {
-            var badQueryNote = "bad_query no intentado (container vacío)"
-            var grantNote = ""
-            if !container.isEmpty {
-                NyxelActivityLog.record("DIAG iOS 27+ bad_query read directo para \(relPath)")
-                let handleRoot = DavizinGrantContainerAccess(container)
-                let handleDir = DavizinGrantContainerAccess(parentDir)
-                let handleFile = DavizinGrantContainerAccess(fullPath)
-                grantNote = "grants root=\(handleRoot) dir=\(handleDir) file=\(handleFile)"
-                defer {
-                    DavizinReleaseContainerGrant(handleFile)
-                    DavizinReleaseContainerGrant(handleDir)
-                    DavizinReleaseContainerGrant(handleRoot)
-                }
-                let exists = FileManager.default.fileExists(atPath: fullPath)
-                do {
-                    let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
-                    NyxelActivityLog.record("DIAG iOS 27+ bad_query read OK bytes=\(data.count)")
-                    return data
-                } catch {
-                    badQueryNote = "bad_query falló (existe=\(exists), \(grantNote)): \(error.localizedDescription)"
-                    NyxelActivityLog.record("DIAG iOS 27+ \(badQueryNote), trying AirLift fallback")
-                }
+            guard NixelAirLiftFileChannel.isAvailable else {
+                let detail = "AirLift read omitido: falta pairing requerido"
+                NyxelActivityLog.record("DIAG \(detail)")
+                onFailure?(detail)
+                return nil
             }
-
-            var airLiftNote = "AirLift no disponible"
-            if NixelAirLiftFileChannel.isAvailable && !Self.airLiftFailedOnce {
-                switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
-                case .success(let data):
-                    NyxelActivityLog.record("DIAG read succeeded via AirLift fallback bytes=\(data.count)")
-                    return data
-                case .failure(let error):
-                    Self.airLiftFailedOnce = true
-                    airLiftNote = "AirLift falló: \(error.message)"
-                    NyxelActivityLog.record("DIAG AirLift fallback read also failed: \(error.message)")
-                }
-            } else if Self.airLiftFailedOnce {
-                airLiftNote = "AirLift saltado (falló antes)"
-                NyxelActivityLog.record("DIAG AirLift read skipped (failed previously in this session)")
+            switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
+            case .success(let data):
+                NyxelActivityLog.record("DIAG original read succeeded bytes=\(data.count)")
+                return data
+            case .failure(let error):
+                NyxelActivityLog.record("DIAG original read failed relativePath=\(relPath) detail=\(error.message)")
+                onFailure?(error.message)
+                return nil
             }
-
-            onFailure?("\(badQueryNote) | \(airLiftNote)")
-            return nil
         }
 
         // iOS <= 26: AirLift como optimización, fallback a lectura directa.
@@ -638,10 +603,6 @@ class InjectorService {
 		defer { NyxelActivityLog.record("inject() completó (defer)") }
 
 		DavizinMCMResetDiagnostic()
-		// Cada intento arranca con AirLift habilitado: el guard solo debe evitar
-		// reintentos DENTRO de una misma inyección, no quedar pegado entre intentos
-		// y bloquear el único canal de lectura que funciona en el dispositivo.
-		Self.airLiftFailedOnce = false
 		NyxelActivityLog.record("inject() iniciando")
 
 		do {
@@ -755,16 +716,10 @@ class InjectorService {
             originalData = savedOriginal
             NyxelActivityLog.record("Respaldo previo encontrado (\(savedOriginal.count) bytes)")
         } else {
-            // En iOS 27 bad_query no autoriza (grants -3): AirLift es el ÚNICO canal
-            // de lectura. Cada lectura reinicia el guard para que un fallo esperado
-            // (p. ej. el respaldo legacy que no existe) no envenene la lectura crítica
-            // del original y la haga saltar AirLift.
-            Self.airLiftFailedOnce = false
             if let legacyBackup = readFromContainer(relPath: backupRel, container: container, bundleID: bundleID), !legacyBackup.isEmpty {
                 originalData = legacyBackup
                 NyxelActivityLog.record("Respaldo anterior encontrado; se migrará")
             } else {
-                Self.airLiftFailedOnce = false
                 originalData = readFromContainer(
                     relPath: activeRel,
                     container: container,
