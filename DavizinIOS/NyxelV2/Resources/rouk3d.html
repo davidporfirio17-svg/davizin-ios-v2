@@ -949,13 +949,15 @@
     for(var i=0;i<HOLOS.length;i++){
       if(HOLOS[i].id===id){holo=HOLOS[i];break;}
     }
+    // La ventanita NUNCA se oculta — siempre visible, aunque esté vacía.
+    mini.classList.add('show');
     if(!holo||holo.none){
-      // Sin holo o SIN HOLO → ocultamos la mini preview para no distraer.
-      mini.classList.remove('show');
+      // Sin holo seleccionado: ventanita visible pero vacía (sin imagen, sin
+      // rombo). El usuario puede deslizar para que aparezcan si suben holos.
       mini.classList.remove('none');
       img.classList.remove('show');
       img.removeAttribute('src');
-      ph.textContent='◇';
+      ph.textContent='';
       return;
     }
     mini.classList.remove('none');
