@@ -93,16 +93,26 @@ struct NyxelHome: View {
         }
         .onAppear {
             if !envConfirmed { showEnvPrompt = true }
-            let env = NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax
-            let bridgeGame: DavizinGame = env == .ffMax ? .freeFireMax : .freeFire
-            if NyxelV2Bridge.shared.selectedGame != bridgeGame {
-                NyxelV2Bridge.shared.setGame(bridgeGame)
-            }
+            syncBridgeGame(from: gameEnvRaw)
             if NyxelLicense.shared.shouldShowExpiryWarning() {
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
                     showExpiryToast = true
                 }
             }
+        }
+        .onChange(of: gameEnvRaw) { newValue in
+            // Cualquier cambio de entorno (prompt, menú, atajos) debe reflejarse en el
+            // bridge que usa el inyector. Antes solo se sincronizaba en onAppear, así que
+            // confirmar "Free Fire" dejaba el bridge en FF Max e inyectaba el juego equivocado.
+            syncBridgeGame(from: newValue)
+        }
+    }
+
+    private func syncBridgeGame(from raw: String) {
+        let env = NyxelGameEnv(rawValue: raw) ?? .ffMax
+        let bridgeGame: DavizinGame = env == .ffMax ? .freeFireMax : .freeFire
+        if NyxelV2Bridge.shared.selectedGame != bridgeGame {
+            NyxelV2Bridge.shared.setGame(bridgeGame)
         }
     }
 
