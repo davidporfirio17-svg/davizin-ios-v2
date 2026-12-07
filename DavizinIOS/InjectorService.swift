@@ -250,34 +250,38 @@ class InjectorService {
             patch: deviceVersion.patch,
             build: NyxelSupportPolicy.currentBuild
         )
-        NyxelActivityLog.record("DIAG writeToContainer relPath=\(relPath) pairingRequired=\(pairingRequired) bytes=\(data.count)")
-        if pairingRequired {
-            guard ensurePairingRecordBlocking() else {
-                return ContainerWriteError(
-                    airliftNote: "iOS 27 requiere un registro de pairing y túnel AirLift activos",
-                    directError: NSError(domain: "Davizin", code: -27, userInfo: [
-                        NSLocalizedDescriptionKey: "Enlace no completado tras 30 s. Abre pestaña Vincular."
-                    ])
-                )
-            }
-            NyxelActivityLog.record("DIAG AirLift write iniciando")
-            switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
-            case .success:
-                NyxelActivityLog.record("DIAG AirLift write OK")
-                return nil
-            case .failure(let error):
-                NyxelActivityLog.record("DIAG AirLift write falló (\(relPath)): \(error.message)")
-                return ContainerWriteError(airliftNote: "AirLift falló: \(error.message)", directError: error)
-            }
-        }
+        NyxelActivityLog.record("DIAG writeToContainer relPath=\(relPath) pairingRequired=\(pairingRequired) airLiftAvailable=\(NixelAirLiftFileChannel.isAvailable)")
 
-        let handleRoot = DavizinGrantContainerAccess(container)
-        let handleDir = DavizinGrantContainerAccess(parentDir)
-        let handleFile = DavizinGrantContainerAccess(fullPath)
+        // iOS 27+: worse_query (WQ-symlink) + bad_query grants + escritura directa.
+        // Igual que Nixel External v1 — SIN VPN, SIN pairing.
+        let wqRoot = DavizinWorseQueryGrant(container)
+        let wqDir = DavizinWorseQueryGrant(parentDir)
+        let wqFile = DavizinWorseQueryGrant(fullPath)
+        let handleRoot = wqRoot >= 0 ? Int64(-1) : DavizinGrantContainerAccess(container)
+        let handleDir = wqDir >= 0 ? Int64(-1) : DavizinGrantContainerAccess(parentDir)
+        let handleFile = wqFile >= 0 ? Int64(-1) : DavizinGrantContainerAccess(fullPath)
         defer {
+            DavizinReleaseWorseQueryGrant(wqFile)
+            DavizinReleaseWorseQueryGrant(wqDir)
+            DavizinReleaseWorseQueryGrant(wqRoot)
             DavizinReleaseContainerGrant(handleFile)
             DavizinReleaseContainerGrant(handleDir)
             DavizinReleaseContainerGrant(handleRoot)
+        }
+
+        let anyGrant = wqRoot >= 0 || wqDir >= 0 || wqFile >= 0 || handleRoot >= 0 || handleDir >= 0 || handleFile >= 0
+        if pairingRequired && anyGrant {
+            NyxelActivityLog.record("DIAG iOS 27+ probe sin VPN para \(relPath) container=\(container) wq=[\(wqRoot),\(wqDir),\(wqFile)] bq=[\(handleRoot),\(handleDir),\(handleFile)]")
+            let url = URL(fileURLWithPath: fullPath)
+            try? FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
+            do {
+                try data.write(to: url, options: [])
+                let verified = (try? Data(contentsOf: url))?.count == data.count
+                NyxelActivityLog.record("DIAG iOS 27+ probe write \(verified ? "VERIFIED OK" : "UNVERIFIED") bytes=\(data.count)")
+                if verified { return nil }
+            } catch {
+                NyxelActivityLog.record("DIAG iOS 27+ probe write failed: \(error.localizedDescription)")
+            }
         }
 
         var airliftNote = "AirLift: sin registro de pairing guardado"
@@ -316,15 +320,36 @@ class InjectorService {
         let pairingRequired = requiresPairingTransportOnCurrentDevice()
         NyxelActivityLog.record("DIAG readFromContainer relPath=\(relPath) pairingRequired=\(pairingRequired)")
 
-        if pairingRequired {
-            guard ensurePairingRecordBlocking() else {
-                sendErrorNotification("DIAG", "AirLift no disponible tras enlace")
-                onFailure?("Enlace no completado tras 30 s")
-                return nil
-            }
-            sendErrorNotification("DIAG", "AirLift read iniciando: \((relPath as NSString).lastPathComponent)")
-            NyxelActivityLog.record("DIAG AirLift read iniciando (sin container pre-resuelto)")
+        // iOS 27+: worse_query + bad_query grants + lectura directa (Nixel External v1).
+        let wqRoot = DavizinWorseQueryGrant(container)
+        let wqDir = DavizinWorseQueryGrant(parentDir)
+        let wqFile = DavizinWorseQueryGrant(fullPath)
+        let handleRoot = wqRoot >= 0 ? Int64(-1) : DavizinGrantContainerAccess(container)
+        let handleDir = wqDir >= 0 ? Int64(-1) : DavizinGrantContainerAccess(parentDir)
+        let handleFile = wqFile >= 0 ? Int64(-1) : DavizinGrantContainerAccess(fullPath)
+        defer {
+            DavizinReleaseWorseQueryGrant(wqFile)
+            DavizinReleaseWorseQueryGrant(wqDir)
+            DavizinReleaseWorseQueryGrant(wqRoot)
+            DavizinReleaseContainerGrant(handleFile)
+            DavizinReleaseContainerGrant(handleDir)
+            DavizinReleaseContainerGrant(handleRoot)
+        }
 
+        let anyGrant = wqRoot >= 0 || wqDir >= 0 || wqFile >= 0 || handleRoot >= 0 || handleDir >= 0 || handleFile >= 0
+        if pairingRequired && anyGrant {
+            NyxelActivityLog.record("DIAG iOS 27+ bad_query read directo para \(relPath) wq=[\(wqRoot),\(wqDir),\(wqFile)] bq=[\(handleRoot),\(handleDir),\(handleFile)]")
+            do {
+                let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
+                NyxelActivityLog.record("DIAG iOS 27+ bad_query read OK bytes=\(data.count)")
+                return data
+            } catch {
+                NyxelActivityLog.record("DIAG iOS 27+ bad_query read failed: \(error.localizedDescription)")
+            }
+        }
+
+        if pairingRequired && NixelAirLiftFileChannel.isAvailable {
+            NyxelActivityLog.record("DIAG AirLift read fallback (grants fallaron)")
             let sem = DispatchSemaphore(value: 0)
             var readResult: Result<Data, NixelAirLiftFileChannel.ChannelError>?
             DispatchQueue.global(qos: .userInitiated).async {
@@ -332,22 +357,20 @@ class InjectorService {
                 sem.signal()
             }
             guard sem.wait(timeout: .now() + 12) == .success else {
-                sendErrorNotification("DIAG", "AirLift read TIMEOUT 12s")
-                NyxelActivityLog.record("DIAG AirLift read TIMEOUT tras 12s")
+                NyxelActivityLog.record("DIAG AirLift read TIMEOUT 12s")
                 onFailure?("AirLift read timeout")
                 return nil
             }
-            switch readResult! {
-            case .success(let data):
-                sendErrorNotification("DIAG", "AirLift read OK \(data.count)b")
+            if case .success(let data) = readResult! {
                 NyxelActivityLog.record("DIAG AirLift read OK bytes=\(data.count)")
                 return data
-            case .failure(let error):
-                sendErrorNotification("DIAG", "AirLift read ERR: \(error.message)")
-                NyxelActivityLog.record("DIAG AirLift read falló: \(error.message)")
-                onFailure?(error.message)
-                return nil
             }
+        }
+
+        if pairingRequired {
+            NyxelActivityLog.record("DIAG read falló: sin grants y sin AirLift")
+            onFailure?("No se pudo abrir el archivo (sin grants ni AirLift)")
+            return nil
         }
 
         if NixelAirLiftFileChannel.isAvailable {
