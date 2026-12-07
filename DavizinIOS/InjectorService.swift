@@ -382,14 +382,6 @@ class InjectorService {
             }
         }
 
-        let handleRoot = DavizinGrantContainerAccess(container)
-        let handleDir = DavizinGrantContainerAccess(parentDir)
-        let handleFile = DavizinGrantContainerAccess(fullPath)
-        defer {
-            DavizinReleaseContainerGrant(handleFile)
-            DavizinReleaseContainerGrant(handleDir)
-            DavizinReleaseContainerGrant(handleRoot)
-        }
         do {
             let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
             return data
