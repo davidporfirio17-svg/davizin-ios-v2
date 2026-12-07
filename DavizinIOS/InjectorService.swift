@@ -396,14 +396,17 @@ class InjectorService {
         }
     }
 
-    /// Indica si el dispositivo puede INTENTAR inyectar. En iOS 27+ la detección
-    /// directa del contenedor (enumeración/MCM) es poco fiable por el sandbox, así
-    /// que basta con que exista un canal de transporte (AirLift) para permitir el
-    /// intento. Si el juego no estuviera realmente instalado, la inyección falla
-    /// con un mensaje claro — pero no se bloquea el flujo de antemano.
+    /// Indica si el juego está REALMENTE instalado (su contenedor existe). Se usa
+    /// para el preflight. Antes bastaba con que AirLift tuviera pairing, lo que hacía
+    /// que FF Max saliera "instalado" aunque no lo estuviera: el pairing existe para
+    /// el dispositivo, no por juego. Ahora se confirma el contenedor real por
+    /// enumeración, cache o InstProxy (todos verifican que el contenedor exista).
     static func canAttemptInjection(for game: DavizinGame) -> Bool {
+        let bid = bundleID(for: game)
+        if let cached = cachedContainerPath(for: bid), !cached.isEmpty { return true }
+        if discoverContainerPath(bid) != nil { return true }
         if isBundleAvailable(for: game) { return true }
-        if requiresPairingTransportOnCurrentDevice() && NixelAirLiftFileChannel.isAvailable { return true }
+        if requiresPairingTransportOnCurrentDevice(), resolveContainerViaAirLift(bundleID: bid) != nil { return true }
         return false
     }
 
@@ -751,16 +754,24 @@ class InjectorService {
             }
             originalData = savedOriginal
             NyxelActivityLog.record("Respaldo previo encontrado (\(savedOriginal.count) bytes)")
-        } else if let legacyBackup = readFromContainer(relPath: backupRel, container: container, bundleID: bundleID), !legacyBackup.isEmpty {
-            originalData = legacyBackup
-            NyxelActivityLog.record("Respaldo anterior encontrado; se migrará")
         } else {
-            originalData = readFromContainer(
-                relPath: activeRel,
-                container: container,
-                bundleID: bundleID,
-                onFailure: { originalReadFailure = $0 }
-            )
+            // En iOS 27 bad_query no autoriza (grants -3): AirLift es el ÚNICO canal
+            // de lectura. Cada lectura reinicia el guard para que un fallo esperado
+            // (p. ej. el respaldo legacy que no existe) no envenene la lectura crítica
+            // del original y la haga saltar AirLift.
+            Self.airLiftFailedOnce = false
+            if let legacyBackup = readFromContainer(relPath: backupRel, container: container, bundleID: bundleID), !legacyBackup.isEmpty {
+                originalData = legacyBackup
+                NyxelActivityLog.record("Respaldo anterior encontrado; se migrará")
+            } else {
+                Self.airLiftFailedOnce = false
+                originalData = readFromContainer(
+                    relPath: activeRel,
+                    container: container,
+                    bundleID: bundleID,
+                    onFailure: { originalReadFailure = $0 }
+                )
+            }
         }
 
         let originalWasMissing: Bool
