@@ -1,5 +1,6 @@
 #import "DavizinMCM.h"
 #import "kexploit/bad_query.h"
+#import "kexploit/worse_query.h"
 #import <Foundation/Foundation.h>
 #import <dlfcn.h>
 #import <stdlib.h>
@@ -140,6 +141,28 @@ int64_t DavizinGrantContainerAccess(const char *containerPath) {
     }
 
     return handle;
+}
+
+int64_t DavizinWorseQueryGrant(const char *containerPath) {
+    NSString *cleanPath = [NSString stringWithUTF8String:containerPath];
+    if ([cleanPath hasSuffix:@"/"]) {
+        cleanPath = [cleanPath substringToIndex:cleanPath.length - 1];
+    }
+    const char *pathC = [cleanPath UTF8String];
+    int64_t handle = worse_query(pathC);
+    if (handle >= 0) {
+        DavizinMCMLog([NSString stringWithFormat:@"WorseQuery grant OK para %@: handle=%lld", cleanPath, handle]);
+    } else {
+        DavizinMCMLog([NSString stringWithFormat:@"WorseQuery grant FALLÓ para %@: handle=%lld", cleanPath, handle]);
+    }
+    return handle;
+}
+
+void DavizinReleaseWorseQueryGrant(int64_t handle) {
+    if (handle >= 0) {
+        worse_query_release(handle);
+        DavizinMCMLog([NSString stringWithFormat:@"WorseQuery grant liberado: handle=%lld", handle]);
+    }
 }
 
 void DavizinReleaseContainerGrant(int64_t handle) {

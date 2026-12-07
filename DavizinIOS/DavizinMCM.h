@@ -9,6 +9,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// El grant se mantiene activo desde el retorno hasta que se llame DavizinReleaseContainerGrant().
 int64_t DavizinGrantContainerAccess(const char *containerPath);
 
+/// Grant via worse_query (múltiples estrategias para iOS 27+).
+/// Retorna handle >= 0 si exitoso.
+int64_t DavizinWorseQueryGrant(const char *containerPath);
+
+/// Libera un grant de worse_query. No hace nada si handle < 0.
+void DavizinReleaseWorseQueryGrant(int64_t handle);
+
 /// Libera un grant previamente obtenido. No hace nada si handle < 0.
 void DavizinReleaseContainerGrant(int64_t handle);
 
