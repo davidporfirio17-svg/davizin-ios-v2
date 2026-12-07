@@ -64,11 +64,21 @@ enum NyxelActivityLog {
 
     static func record(_ message: String) {
         lock.lock()
-        defer { lock.unlock() }
-        let entry = "\(dateFormatter.string(from: Date()))  \(sanitized(message))"
+        let clean = sanitized(message)
+        let entry = "\(dateFormatter.string(from: Date()))  \(clean)"
         var values = UserDefaults.standard.stringArray(forKey: key) ?? []
         values.insert(entry, at: 0)
         UserDefaults.standard.set(Array(values.prefix(limit)), forKey: key)
+        lock.unlock()
+        let lower = clean.lowercased()
+        let level: NyxelLogStore.Level = {
+            if lower.contains("fallo") || lower.contains("fail") || lower.contains("error") { return .error }
+            if lower.contains("warn") || lower.contains("timeout") || lower.contains("omitido") { return .warn }
+            return .info
+        }()
+        DispatchQueue.main.async {
+            NyxelLogStore.shared.append(level, clean)
+        }
     }
 
     static func clear() {

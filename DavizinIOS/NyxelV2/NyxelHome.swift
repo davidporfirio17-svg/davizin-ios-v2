@@ -1334,6 +1334,15 @@ private struct NyxelEstadoView: View {
                 Text("\(logs.count) entradas")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.5))
+                Button {
+                    UIPasteboard.general.string = logs.joined(separator: "\n")
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(NyxelPalette.accent)
+                        .padding(.horizontal, 4)
+                }
+                .buttonStyle(.plain)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
