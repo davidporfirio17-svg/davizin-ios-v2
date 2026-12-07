@@ -229,39 +229,13 @@ class InjectorService {
         var errorDescription: String? { "\(directError.localizedDescription) [\(airliftNote)]" }
     }
 
-    /// Garantiza un pairing record antes de intentar AirLift. Si no hay uno,
-    /// arranca `NixelPairingSession` y bloquea hasta 30 s por polling de Keychain.
+    /// Comprueba si hay un pairing record. Si no, emite una guía clara al log
+    /// (abrir la pestaña inferior "iOS 27" y tocar Vincular) y falla rápido.
+    /// El pairing silencioso en iOS 27 no se auto-aprueba: necesita UI.
     private static func ensurePairingRecordBlocking(timeout: TimeInterval = 30) -> Bool {
         if NixelPairingRecordStore.shared.load(deviceID: "2424") != nil { return true }
-
-        NyxelLogStore.shared.append(.warn, "Pairing no encontrado, iniciando enlace…")
-        sendErrorNotification("DIAG", "Pairing missing: starting session")
-
-        // Arranca la sesión en main thread; capturamos estados por si llega PIN.
-        DispatchQueue.main.async {
-            NixelPairingSession.shared.begin { state in
-                switch state {
-                case .pairingRequired(let detail):
-                    NyxelLogStore.shared.append(.warn, "Pairing PIN: \(detail)")
-                case .paired(let name), .ready(let name):
-                    NyxelLogStore.shared.append(.info, "Pairing OK: \(name)")
-                case .failed(let msg):
-                    NyxelLogStore.shared.append(.error, "Pairing falló: \(msg)")
-                default:
-                    break
-                }
-            }
-        }
-
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if NixelPairingRecordStore.shared.load(deviceID: "2424") != nil {
-                NyxelLogStore.shared.append(.info, "Pairing record disponible")
-                return true
-            }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        NyxelLogStore.shared.append(.error, "Pairing timeout \(Int(timeout))s — abre pestaña Vincular")
+        NyxelLogStore.shared.append(.error, "Falta enlace. Abre la pestaña inferior iOS 27 y toca Vincular.")
+        sendErrorNotification("DIAG", "Pairing missing — open iOS 27 tab")
         return false
     }
 
