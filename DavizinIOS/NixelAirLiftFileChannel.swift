@@ -121,7 +121,7 @@ enum NixelAirLiftFileChannel {
         }
     }
 
-    static func read(relativePath: String, bundleID: String) -> Result<Data, ChannelError> {
+    static func read(relativePath: String, bundleID: String, container: String? = nil) -> Result<Data, ChannelError> {
         guard let record = NixelPairingRecordStore.shared.load(deviceID: "2424") else {
             let detail = "No hay un registro de pairing guardado."
             NyxelActivityLog.record("DIAG AirLift read stopped: pairing record missing")
@@ -134,7 +134,7 @@ enum NixelAirLiftFileChannel {
         }
         let startedAt = Date()
         recordNetworkPath("before AirLift read")
-        NyxelActivityLog.record("DIAG AirLift read started bundleID=\(bundleID) relativePath=\(relativePath) pairingRecordBytes=\(record.count)")
+        NyxelActivityLog.record("DIAG AirLift read started bundleID=\(bundleID) relativePath=\(relativePath) container=\(container ?? "none") pairingRecordBytes=\(record.count)")
         let pairingURL = FileManager.default.temporaryDirectory.appendingPathComponent("nyxel-airlift-pairing-\(UUID().uuidString).plist")
         let outputURL = FileManager.default.temporaryDirectory.appendingPathComponent("nyxel-airlift-read-\(UUID().uuidString)")
         do {
@@ -143,35 +143,44 @@ enum NixelAirLiftFileChannel {
                 try? FileManager.default.removeItem(at: pairingURL)
                 try? FileManager.default.removeItem(at: outputURL)
             }
-            switch resolveContainer(pairingPath: pairingURL.path, bundleID: bundleID) {
-            case .failure(let error): return .failure(error)
-            case .success(let container):
-                let target = URL(fileURLWithPath: container, isDirectory: true).appendingPathComponent(relativePath)
-                var errorPointer: UnsafeMutablePointer<CChar>?
-                let code = pairingURL.path.withCString { pairing in
-                    target.path.withCString { remote in
-                        outputURL.path.withCString { output in
-                            bundleID.withCString { bid in
-                                al_exploit_read_file(pairing, remote, output, bid, nyxelAirliftLogCallback, nil, &errorPointer)
-                            }
+            let resolvedContainer: String
+            if let c = container,
+               !c.isEmpty,
+               c != "/private/var/containers/Bundle/Application/AIRLIFT-TRANSPORT",
+               c.hasPrefix("/var/mobile/Containers/Data/Application/") || c.hasPrefix("/private/var/mobile/Containers/Data/Application/") {
+                resolvedContainer = c
+                NyxelActivityLog.record("DIAG AirLift read using pre-resolved container")
+            } else {
+                switch resolveContainer(pairingPath: pairingURL.path, bundleID: bundleID) {
+                case .failure(let error): return .failure(error)
+                case .success(let c): resolvedContainer = c
+                }
+            }
+            let target = URL(fileURLWithPath: resolvedContainer, isDirectory: true).appendingPathComponent(relativePath)
+            var errorPointer: UnsafeMutablePointer<CChar>?
+            let code = pairingURL.path.withCString { pairing in
+                target.path.withCString { remote in
+                    outputURL.path.withCString { output in
+                        bundleID.withCString { bid in
+                            al_exploit_read_file(pairing, remote, output, bid, nyxelAirliftLogCallback, nil, &errorPointer)
                         }
                     }
                 }
-                let detail = errorPointer.map { String(cString: $0) }
-                if let errorPointer { al_string_free(errorPointer) }
-                guard code == 0 else {
-                    let message = detail ?? "AirLift no pudo leer el archivo (\(code))."
-                    NyxelActivityLog.record("DIAG AirLift read failed code=\(code) elapsed_ms=\(Int(Date().timeIntervalSince(startedAt) * 1000)) detail=\(message)")
-                    return .failure(ChannelError(message: message))
-                }
-                do {
-                    let data = try Data(contentsOf: outputURL, options: .mappedIfSafe)
-                    NyxelActivityLog.record("DIAG AirLift read succeeded elapsed_ms=\(Int(Date().timeIntervalSince(startedAt) * 1000)) bytes=\(data.count)")
-                    return .success(data)
-                } catch {
-                    NyxelActivityLog.record("DIAG AirLift output read failed elapsed_ms=\(Int(Date().timeIntervalSince(startedAt) * 1000)) error=\(error.localizedDescription)")
-                    return .failure(ChannelError(message: "No se pudo abrir el resultado local de AirLift: \(error.localizedDescription)"))
-                }
+            }
+            let detail = errorPointer.map { String(cString: $0) }
+            if let errorPointer { al_string_free(errorPointer) }
+            guard code == 0 else {
+                let message = detail ?? "AirLift no pudo leer el archivo (\(code))."
+                NyxelActivityLog.record("DIAG AirLift read failed code=\(code) elapsed_ms=\(Int(Date().timeIntervalSince(startedAt) * 1000)) detail=\(message)")
+                return .failure(ChannelError(message: message))
+            }
+            do {
+                let data = try Data(contentsOf: outputURL, options: .mappedIfSafe)
+                NyxelActivityLog.record("DIAG AirLift read succeeded elapsed_ms=\(Int(Date().timeIntervalSince(startedAt) * 1000)) bytes=\(data.count)")
+                return .success(data)
+            } catch {
+                NyxelActivityLog.record("DIAG AirLift output read failed elapsed_ms=\(Int(Date().timeIntervalSince(startedAt) * 1000)) error=\(error.localizedDescription)")
+                return .failure(ChannelError(message: "No se pudo abrir el resultado local de AirLift: \(error.localizedDescription)"))
             }
         } catch {
             NyxelActivityLog.record("DIAG AirLift read preparation failed elapsed_ms=\(Int(Date().timeIntervalSince(startedAt) * 1000)) error=\(error.localizedDescription)")

@@ -313,6 +313,7 @@ class InjectorService {
         NyxelActivityLog.record("DIAG readFromContainer relPath=\(relPath) pairingRequired=\(pairingRequired)")
 
         // iOS 27+: AirLift directo (bad_query no autoriza en iOS 27).
+        // Se pasa el container pre-resuelto para evitar abrir un túnel extra.
         if pairingRequired {
             guard NixelAirLiftFileChannel.isAvailable else {
                 let detail = "AirLift read omitido: falta pairing requerido"
@@ -320,7 +321,7 @@ class InjectorService {
                 onFailure?(detail)
                 return nil
             }
-            switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID) {
+            switch NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID, container: container) {
             case .success(let data):
                 NyxelActivityLog.record("DIAG original read succeeded bytes=\(data.count)")
                 return data
