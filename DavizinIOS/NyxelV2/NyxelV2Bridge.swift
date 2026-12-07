@@ -220,32 +220,7 @@ final class NyxelV2Bridge: ObservableObject {
                 }
             }
 
-            // iOS 27+: AirLift necesita el túnel VPN loopback y que RSD responda por TCP
-            // 49152 ANTES de leer/escribir. La UI NyxelV2 antes iba directo a inyectar y
-            // AirLift expiraba ("raw RPPairing timed out"). Se arranca el túnel primero.
-            guard needsAirLift else {
-                runInject()
-                return
-            }
-
-            NyxelLogStore.shared.append(.info, "Conectando túnel AirLift (RSD)…")
-            NixelHybridCoordinator.startForAirLift { [weak self] result in
-                switch result {
-                case .success:
-                    NyxelLogStore.shared.append(.info, "Túnel RSD listo")
-                    runInject()
-                case .failure(let error):
-                    DispatchQueue.main.async {
-                        guard let self else { return }
-                        self.operationInFlight = false
-                        let msg = "Túnel AirLift no listo: \(error.localizedDescription)"
-                        self.operationState = .failed(msg)
-                        NyxelActivityLog.record("V2Bridge: túnel AirLift falló — \(error.localizedDescription)")
-                        NyxelLogStore.shared.append(.error, msg)
-                        completion(false, msg)
-                    }
-                }
-            }
+            runInject()
         }
     }
 
@@ -281,31 +256,7 @@ final class NyxelV2Bridge: ObservableObject {
             }
         }
 
-        // LIMPIAR también lee/escribe por AirLift en iOS 27: necesita el túnel RSD.
-        let v = NyxelDeviceInfo.versionTuple
-        let needsAirLift = NyxelSupportPolicy.requiresPairingTunnel(major: v.major, minor: v.minor, patch: v.patch, build: NyxelSupportPolicy.currentBuild)
-        guard needsAirLift else {
-            runClean()
-            return
-        }
-
-        NyxelLogStore.shared.append(.info, "Conectando túnel AirLift (RSD)…")
-        NixelHybridCoordinator.startForAirLift { [weak self] result in
-            switch result {
-            case .success:
-                NyxelLogStore.shared.append(.info, "Túnel RSD listo")
-                runClean()
-            case .failure(let error):
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.operationInFlight = false
-                    let msg = "Túnel AirLift no listo: \(error.localizedDescription)"
-                    self.operationState = .failed(msg)
-                    NyxelLogStore.shared.append(.error, msg)
-                    completion(false, msg)
-                }
-            }
-        }
+        runClean()
     }
 
     // MARK: - Auth
