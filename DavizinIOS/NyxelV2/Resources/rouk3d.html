@@ -782,17 +782,10 @@
     return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
   }
 
-  // Demo HOLOS pre-cargados: en el modo UI-only (sin backend / sin Swift
-  // bridge) la pantalla luce igual que Kernal desde el arranque. Cuando el
-  // Swift real llame NYXEL_setHolos, esto se reemplaza sin dejar residuo.
-  var HOLOS=[
-    {id:'',name:'SIN HOLO',none:true},
-    {id:'nova',   name:'NOVA GRAFFITI',    image:_nyxelHoloSVG(140,160,'N')},
-    {id:'cyberx', name:'CYBER X',          image:_nyxelHoloSVG(190,220,'X')},
-    {id:'flare',  name:'FLARE SKULL',      image:_nyxelHoloSVG(300,330,'F')},
-    {id:'blade',  name:'BLADE RUNNER',     image:_nyxelHoloSVG(30,  50,'B')},
-    {id:'ghost',  name:'GHOST SIGIL',      image:_nyxelHoloSVG(200,260,'G')}
-  ];
+  // Lista vacía hasta que Swift llame NYXEL_setHolos con los holos subidos
+  // en la web (admin / files). Sin backend no hay demo — la sección se
+  // oculta hasta que llegue al menos un holograma real.
+  var HOLOS=[];
   var selectedHolo='';
 
   function buildHolos(){
@@ -818,14 +811,12 @@
       if(h.none){
         thumb.innerHTML='<span class="holo-x">✕</span>';
       } else if(h.image){
-        // URL remota directa (Worker dz-holograma). Se carga en caliente
-        // sin necesidad de rebuild de la IPA. WebKit ya cachea las imágenes
-        // HTTPS, así que a partir del 2do login es instantáneo.
-        thumb.innerHTML='<img src="'+esc(h.image)+'" loading="eager" decoding="async" alt="" onload="this.style.display=\'block\';this.nextElementSibling&&(this.nextElementSibling.style.display=\'none\');"><span class="holo-icon">◇</span>';
+        // URL remota directa (Worker dz-holograma).
+        thumb.innerHTML='<img src="'+esc(h.image)+'" loading="eager" decoding="async" alt="">';
       } else {
-        // Sin URL remota — esperamos que Swift mande dataURL desde bundle
-        // vía NYXEL_setHoloImage. Mientras llega, placeholder rombo.
-        thumb.innerHTML='<img style="display:none" alt=""><span class="holo-icon">◇</span>';
+        // Sin URL remota — esperamos que Swift mande dataURL vía
+        // NYXEL_setHoloImage. Mientras llega, thumb vacío (sin placeholder).
+        thumb.innerHTML='<img style="display:none" alt="">';
       }
       var lbl=document.createElement('span');lbl.className='holo-label';lbl.textContent=h.name;
       var dot=document.createElement('span');dot.className='holo-dot';
