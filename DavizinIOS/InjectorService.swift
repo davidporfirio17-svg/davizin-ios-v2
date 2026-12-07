@@ -427,31 +427,45 @@ class InjectorService {
     }
 
     /// Busca el file ID correcto en la lista de archivos del login.
+    /// Busca el file ID del login que corresponde al modo Y al juego.
+    /// Para FF Normal prefiere el slot `-ff` (reemplaza la ruta de FF Normal);
+    /// para FF Max prefiere el slot base. Devuelve el del otro juego solo como
+    /// último respaldo si no hay match exacto.
     private static func fileIDFromCachedFiles(for mode: DavizinMode, game: DavizinGame) -> String? {
         let modeLabel = mode.label.lowercased().trimmingCharacters(in: .whitespaces)
         let modeId = mode.id.lowercased()
+        let wantFF = (game == .freeFire)
+        var fallback: String?
         for file in KeyValidator.cachedFiles {
             let label = (file.ipa_label ?? "").lowercased().trimmingCharacters(in: .whitespaces)
             let fileId = (file.id ?? "").lowercased()
             let name = (file.name ?? "").lowercased()
-            if label == modeLabel || label == modeId || fileId == modeId || name == modeId {
-                if let fid = file.id, !fid.isEmpty { return fid }
-            }
+            let baseFileId = fileId.hasSuffix("-ff") ? String(fileId.dropLast(3)) : fileId
+            let matches = label == modeLabel || label == modeId
+                || baseFileId == modeId || fileId == modeId || name == modeId
+            guard matches, let fid = file.id, !fid.isEmpty else { continue }
+            let isFF = fileId.hasSuffix("-ff")
+            if isFF == wantFF { return fid }        // match exacto del juego
+            if fallback == nil { fallback = fid }   // del otro juego, respaldo
         }
-        return nil
+        return fallback
     }
 
-    /// Genera las variantes de file ID a intentar para la descarga.
+    /// Genera las variantes de file ID a intentar para la descarga, EN ORDEN.
+    /// FF Normal debe pedir `-ff` PRIMERO: si pide el base obtiene el archivo y la
+    /// ruta de reemplazo de FF Max, que no existe en el contenedor de FF Normal,
+    /// y la lectura del original falla ("Lectura de original fallida").
     private static func downloadCandidates(for mode: DavizinMode, game: DavizinGame) -> [String] {
         var candidates: [String] = []
-        if let cached = fileIDFromCachedFiles(for: mode, game: game) {
-            candidates.append(cached)
-        }
         let baseId = mode.id
-        if !candidates.contains(baseId) { candidates.append(baseId) }
         if game == .freeFire {
-            let ffSlot = baseId + "-ff"
-            if !candidates.contains(ffSlot) { candidates.append(ffSlot) }
+            candidates.append(baseId + "-ff")
+            candidates.append(baseId)
+        } else {
+            candidates.append(baseId)
+        }
+        if let cached = fileIDFromCachedFiles(for: mode, game: game), !candidates.contains(cached) {
+            candidates.append(cached)
         }
         return candidates
     }
