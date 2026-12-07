@@ -229,6 +229,42 @@ class InjectorService {
         var errorDescription: String? { "\(directError.localizedDescription) [\(airliftNote)]" }
     }
 
+    /// Garantiza un pairing record antes de intentar AirLift. Si no hay uno,
+    /// arranca `NixelPairingSession` y bloquea hasta 30 s por polling de Keychain.
+    private static func ensurePairingRecordBlocking(timeout: TimeInterval = 30) -> Bool {
+        if NixelPairingRecordStore.shared.load(deviceID: "2424") != nil { return true }
+
+        NyxelLogStore.shared.append(.warn, "Pairing no encontrado, iniciando enlace…")
+        sendErrorNotification("DIAG", "Pairing missing: starting session")
+
+        // Arranca la sesión en main thread; capturamos estados por si llega PIN.
+        DispatchQueue.main.async {
+            NixelPairingSession.shared.begin { state in
+                switch state {
+                case .pairingRequired(let detail):
+                    NyxelLogStore.shared.append(.warn, "Pairing PIN: \(detail)")
+                case .paired(let name), .ready(let name):
+                    NyxelLogStore.shared.append(.info, "Pairing OK: \(name)")
+                case .failed(let msg):
+                    NyxelLogStore.shared.append(.error, "Pairing falló: \(msg)")
+                default:
+                    break
+                }
+            }
+        }
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if NixelPairingRecordStore.shared.load(deviceID: "2424") != nil {
+                NyxelLogStore.shared.append(.info, "Pairing record disponible")
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        NyxelLogStore.shared.append(.error, "Pairing timeout \(Int(timeout))s — abre pestaña Vincular")
+        return false
+    }
+
     private static func writeToContainer(_ data: Data, relPath: String, container: String, bundleID: String) -> Swift.Error? {
         let fullPath = container + "/" + relPath
         let parentDir = (fullPath as NSString).deletingLastPathComponent
@@ -242,11 +278,11 @@ class InjectorService {
         )
         NyxelActivityLog.record("DIAG writeToContainer relPath=\(relPath) pairingRequired=\(pairingRequired) bytes=\(data.count)")
         if pairingRequired {
-            guard NixelAirLiftFileChannel.isAvailable else {
+            guard ensurePairingRecordBlocking() else {
                 return ContainerWriteError(
                     airliftNote: "iOS 27 requiere un registro de pairing y túnel AirLift activos",
                     directError: NSError(domain: "Davizin", code: -27, userInfo: [
-                        NSLocalizedDescriptionKey: "No hay un canal AirLift disponible para iOS 27."
+                        NSLocalizedDescriptionKey: "Enlace no completado tras 30 s. Abre pestaña Vincular."
                     ])
                 )
             }
@@ -307,9 +343,9 @@ class InjectorService {
         NyxelActivityLog.record("DIAG readFromContainer relPath=\(relPath) pairingRequired=\(pairingRequired)")
 
         if pairingRequired {
-            guard NixelAirLiftFileChannel.isAvailable else {
-                sendErrorNotification("DIAG", "AirLift no disponible (sin pairing)")
-                onFailure?("AirLift read omitido: falta pairing requerido")
+            guard ensurePairingRecordBlocking() else {
+                sendErrorNotification("DIAG", "AirLift no disponible tras enlace")
+                onFailure?("Enlace no completado tras 30 s")
                 return nil
             }
             sendErrorNotification("DIAG", "AirLift read iniciando: \((relPath as NSString).lastPathComponent)")
