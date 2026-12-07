@@ -322,6 +322,17 @@ class InjectorService {
         return nil
     }
 
+    /// Indica si el dispositivo puede INTENTAR inyectar. En iOS 27+ la detección
+    /// directa del contenedor (enumeración/MCM) es poco fiable por el sandbox, así
+    /// que basta con que exista un canal de transporte (AirLift) para permitir el
+    /// intento. Si el juego no estuviera realmente instalado, la inyección falla
+    /// con un mensaje claro — pero no se bloquea el flujo de antemano.
+    static func canAttemptInjection(for game: DavizinGame) -> Bool {
+        if isBundleAvailable(for: game) { return true }
+        if requiresPairingTransportOnCurrentDevice() && NixelAirLiftFileChannel.isAvailable { return true }
+        return false
+    }
+
     /// Comprueba si el bundle está instalado y accesible en el sistema verificado.
     /// Primero intenta localizar el contenedor MCM/AirLift; si no se puede
     /// (entitlement ausente, sandbox), usa canOpenURL como fallback.
