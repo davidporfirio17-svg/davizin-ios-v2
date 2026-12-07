@@ -628,9 +628,12 @@ class InjectorService {
         var resolvedContainer: String?
 
         if requiresPairingTransportOnCurrentDevice() {
-            // iOS 27+: cache → Discovery (rápido) → MCM corto 3s → AirLift InstProxy.
-            // El nivel AirLift InstProxy consigue el path REAL del contenedor; sin él
-            // se usaba un placeholder falso y la lectura del original siempre fallaba.
+            // iOS 27+: cache → Discovery (rápido) → MCM corto 3s.
+            // NO usar AirLift InstProxy aquí: abre un túnel que al cerrarse
+            // deja el dispositivo sin aceptar otro túnel inmediatamente,
+            // causando timeout en la lectura posterior. Si ninguno de estos
+            // métodos rápidos resuelve el container, se usa el placeholder
+            // AIRLIFT-TRANSPORT y la lectura abre su propio túnel (build929).
             if let cached = Self.cachedContainerPath(for: bundleID) {
                 resolvedContainer = cached
                 NyxelActivityLog.record("DIAG container from cache: \(cached)")
@@ -645,11 +648,6 @@ class InjectorService {
                 resolvedContainer = short
                 Self.cacheContainerPath(short, for: bundleID)
                 NyxelActivityLog.record("DIAG container via MCM (3s): \(short)")
-            }
-            if resolvedContainer == nil, let airLiftContainer = Self.resolveContainerViaAirLift(bundleID: bundleID) {
-                resolvedContainer = airLiftContainer
-                Self.cacheContainerPath(airLiftContainer, for: bundleID)
-                NyxelActivityLog.record("DIAG container via AirLift InstProxy: \(airLiftContainer)")
             }
         } else {
             resolvedContainer = Self.getContainerPathWithTimeout(bundleID: bundleID, timeout: 25, error: &mcmErr)
