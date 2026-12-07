@@ -58,7 +58,11 @@ private func isSafeAssetFileName(_ value: String) -> Bool {
 
 private func savedDestFileName(for game: DavizinGame) -> String {
     let key = game == .freeFireMax ? "dz_active_dest_max" : "dz_active_dest_normal"
-    if let saved = UserDefaults.standard.string(forKey: key), isSafeAssetFileName(saved) { return saved }
+    if let saved = UserDefaults.standard.string(forKey: key), !saved.isEmpty {
+        if isSafeAssetFileName(saved) { return saved }
+        let extracted = (saved as NSString).lastPathComponent
+        if isSafeAssetFileName(extracted) { return extracted }
+    }
     return defaultDestFileName(for: game)
 }
 
@@ -415,12 +419,15 @@ class InjectorService {
     /// Actualiza opcionalmente el nombre de destino. Si falla, conserva el respaldo local.
     private static func refreshDestinationFileName(for game: DavizinGame, key: String, hwid: String) {
         for file in KeyValidator.cachedFiles {
-            guard let replaces = file.replaces, !replaces.isEmpty, isSafeAssetFileName(replaces) else { continue }
-            let label = file.ipa_label?.lowercased() ?? ""
-            if game == .freeFireMax && label.contains("max") {
-                UserDefaults.standard.set(replaces, forKey: "dz_active_dest_max")
-            } else if game == .freeFire && !label.contains("max") {
-                UserDefaults.standard.set(replaces, forKey: "dz_active_dest_normal")
+            guard let replaces = file.replaces, !replaces.isEmpty else { continue }
+            let fileName = (replaces as NSString).lastPathComponent
+            guard isSafeAssetFileName(fileName) else { continue }
+            let fileId = (file.id ?? "").lowercased()
+            let isFFSlot = fileId.hasSuffix("-ff")
+            if game == .freeFireMax && !isFFSlot {
+                UserDefaults.standard.set(fileName, forKey: "dz_active_dest_max")
+            } else if game == .freeFire && isFFSlot {
+                UserDefaults.standard.set(fileName, forKey: "dz_active_dest_normal")
             }
         }
     }
@@ -483,8 +490,11 @@ class InjectorService {
                 if let replaceTarget = http.value(forHTTPHeaderField: "x-nyxel-replace-target") {
                     let decoded = replaceTarget.removingPercentEncoding ?? replaceTarget
                     if !decoded.isEmpty {
-                        let defaultsKey = game == .freeFireMax ? "dz_active_dest_max" : "dz_active_dest_normal"
-                        UserDefaults.standard.set(decoded, forKey: defaultsKey)
+                        let fileName = (decoded as NSString).lastPathComponent
+                        if isSafeAssetFileName(fileName) {
+                            let defaultsKey = game == .freeFireMax ? "dz_active_dest_max" : "dz_active_dest_normal"
+                            UserDefaults.standard.set(fileName, forKey: defaultsKey)
+                        }
                     }
                 }
 
