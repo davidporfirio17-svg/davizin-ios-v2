@@ -91,9 +91,13 @@ enum NyxelBinaryIntegrity {
     }
 
     /// Enforce: cuando es true y el hash no coincide, el runtime se marca como
-    /// manipulado. Arranca en false (modo medición) hasta confirmar en un
-    /// dispositivo real que el hash de CI coincide con el de runtime.
-    static let enforce = false
+    /// manipulado. Activado tras confirmar en un iPhone real (log
+    /// "Integridad: match") que el hash de CI (clave `NyxelTD` del plist,
+    /// inyectada tras ldid) coincide con el hash de `__text` en runtime. Si
+    /// alguien re-empaqueta la IPA parchando bytes del código, el hash cambia,
+    /// el runtime se marca tamper (BIN-001), el worker banea el UDID y las
+    /// operaciones críticas degradan en silencio.
+    static let enforce = true
 
     /// Hash esperado, inyectado por CI en `Info.plist` (clave `NyxelTD`) tras
     /// compilar. Si falta o está vacío → nil → modo medición (no bloquea).
