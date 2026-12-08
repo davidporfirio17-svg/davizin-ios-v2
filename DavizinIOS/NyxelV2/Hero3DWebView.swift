@@ -118,8 +118,11 @@ struct Hero3DWebView: UIViewRepresentable {
             webView.evaluateJavaScript("window.NYXEL_setHolos && window.NYXEL_setHolos(\(json));", completionHandler: nil)
 
             // Descarga asíncrona de cada imagen y empuja dataURL al JS.
-            guard let key = KeyValidator.currentSessionToken, !key.isEmpty else {
-                NyxelActivityLog.record("Holo: sin session token para descargar imagen")
+            // Usamos el key REAL del bridge (no `currentSessionToken` que viene
+            // enmascarado como "NX-•••••XXXX" y el worker lo rechaza con 401).
+            let key = NyxelV2Bridge.shared.sessionKey
+            guard !key.isEmpty else {
+                NyxelActivityLog.record("Holo: sin session key para descargar imagen")
                 return
             }
             let hwid = KeyValidator.getDeviceHWID()
