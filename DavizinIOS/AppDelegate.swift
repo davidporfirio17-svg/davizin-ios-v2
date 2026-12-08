@@ -30,11 +30,28 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         let verdict = NyxelAntiTamper.inspect()
         if case .suspect(let code) = verdict {
             NyxelRuntimeState.shared.markTampered(code: code)
+            // Reporte remoto → el Worker banea este UDID (reversible por admin).
+            NyxelGuardNet.shared.reportTamper(code: code)
         }
 
-        // Medir hash del __TEXT. Hoy modo "medir, no bloquear" (expectedDigest()
-        // retorna nil). En release se pobla con el hash de la build y se compara.
-        _ = NyxelBinaryIntegrity.verify()
+        // Monitoreo antifrida continuo (no solo al arranque).
+        NyxelAntiTamper.startContinuousMonitoring()
+
+        // Integridad del binario (hash de la sección __text). Mide siempre;
+        // bloquea solo si NyxelBinaryIntegrity.enforce está activo y hay mismatch.
+        switch NyxelBinaryIntegrity.verify() {
+        case .match:
+            NyxelRuntimeState.shared.markIntegrityVerified()
+            NyxelActivityLog.record("Integridad: match")
+        case .mismatch:
+            NyxelActivityLog.record("Integridad: mismatch")
+            if NyxelBinaryIntegrity.enforce {
+                NyxelRuntimeState.shared.markTampered(code: "BIN-001")
+                NyxelGuardNet.shared.reportTamper(code: "BIN-001")
+            }
+        case .unknown:
+            NyxelActivityLog.record("Integridad: sin medir (modo medición)")
+        }
 
         // Initialize Nyxel logging and system detection
         _ = retainGrappaTokenSymbol(0, 0, 0, nil, 0, nil, nil, 0)

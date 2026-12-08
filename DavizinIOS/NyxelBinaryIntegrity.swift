@@ -23,13 +23,20 @@ enum NyxelBinaryIntegrity {
         case unknown
     }
 
-    /// Hash SHA-256 del segmento __TEXT en hex. Devuelve nil si no se puede medir.
-    /// El main executable es la imagen con índice 0 en el image list de dyld.
+    /// Hash SHA-256 de la SECCIÓN `__TEXT,__text` (código máquina puro) en hex.
+    /// Devuelve nil si no se puede medir. El main executable es la imagen con
+    /// índice 0 en el image list de dyld.
+    ///
+    /// Importante: se hashea la sección `__text`, NO todo el segmento `__TEXT`.
+    /// Re-firmar la IPA (ldid, GBox, etc.) cambia la firma y los load commands
+    /// —que viven al inicio del segmento— pero NO toca los bytes de `__text`.
+    /// Así el hash es estable aunque el cliente re-firme, y solo cambia si de
+    /// verdad parchean el código.
     static func textSegmentDigest() -> String? {
         guard _dyld_image_count() > 0 else { return nil }
         guard let header = _dyld_get_image_header(0) else { return nil }
         let slide = _dyld_get_image_vmaddr_slide(0)
-        return sha256OfTextSegment(header: header, slide: slide)
+        return sha256OfTextSection(header: header, slide: slide)
     }
 
     /// Chequeo contra un valor esperado. Si el proyecto no provee uno (durante
@@ -47,7 +54,7 @@ enum NyxelBinaryIntegrity {
 
     // MARK: - Internals
 
-    private static func sha256OfTextSegment(header: UnsafePointer<mach_header>, slide: Int) -> String? {
+    private static func sha256OfTextSection(header: UnsafePointer<mach_header>, slide: Int) -> String? {
         let is64 = header.pointee.magic == MH_MAGIC_64 || header.pointee.magic == MH_CIGAM_64
         guard is64 else { return nil }
         let header64 = UnsafeRawPointer(header).assumingMemoryBound(to: mach_header_64.self)
@@ -57,15 +64,25 @@ enum NyxelBinaryIntegrity {
             let cmd = cursor.assumingMemoryBound(to: load_command.self).pointee
             if cmd.cmd == UInt32(LC_SEGMENT_64) {
                 let seg = cursor.assumingMemoryBound(to: segment_command_64.self).pointee
-                let name = withUnsafePointer(to: seg.segname) {
+                let segName = withUnsafePointer(to: seg.segname) {
                     $0.withMemoryRebound(to: CChar.self, capacity: 16) { String(cString: $0) }
                 }
-                if name == "__TEXT" {
-                    let base = UnsafeRawPointer(bitPattern: Int(seg.vmaddr) + slide)
-                    guard let base else { return nil }
-                    let data = Data(bytes: base, count: Int(seg.vmsize))
-                    let digest = SHA256.hash(data: data)
-                    return digest.map { String(format: "%02x", $0) }.joined()
+                if segName == "__TEXT" {
+                    // Recorre las secciones del segmento buscando __text.
+                    var secCursor = cursor.advanced(by: MemoryLayout<segment_command_64>.size)
+                    for _ in 0..<Int(seg.nsects) {
+                        let sec = secCursor.assumingMemoryBound(to: section_64.self).pointee
+                        let secName = withUnsafePointer(to: sec.sectname) {
+                            $0.withMemoryRebound(to: CChar.self, capacity: 16) { String(cString: $0) }
+                        }
+                        if secName == "__text" {
+                            guard let base = UnsafeRawPointer(bitPattern: Int(sec.addr) + slide) else { return nil }
+                            let data = Data(bytes: base, count: Int(sec.size))
+                            let digest = SHA256.hash(data: data)
+                            return digest.map { String(format: "%02x", $0) }.joined()
+                        }
+                        secCursor = secCursor.advanced(by: MemoryLayout<section_64>.size)
+                    }
                 }
             }
             cursor = cursor.advanced(by: Int(cmd.cmdsize))
@@ -73,14 +90,17 @@ enum NyxelBinaryIntegrity {
         return nil
     }
 
-    /// Hash esperado. Hoy devuelve nil (modo "medir, no bloquear") — en una build
-    /// de release, poblar con el hash de ESA build específica para que un re-sign
-    /// se detecte. La fórmula debería construir el string a partir de varias
-    /// constantes para no dejarlo como un literal grep-eable.
+    /// Enforce: cuando es true y el hash no coincide, el runtime se marca como
+    /// manipulado. Arranca en false (modo medición) hasta confirmar en un
+    /// dispositivo real que el hash de CI coincide con el de runtime.
+    static let enforce = false
+
+    /// Hash esperado, inyectado por CI en `Info.plist` (clave `NyxelTD`) tras
+    /// compilar. Si falta o está vacío → nil → modo medición (no bloquea).
+    /// No es un literal grep-eable en el binario: vive en el plist del bundle.
     private static func expectedDigest() -> String? {
-        // TODO: en release, generar el hash del __TEXT del build final y
-        // embebrlo aquí descompuesto en varios UInt32 que se recombinan en
-        // runtime. Mientras tanto, el chequeo solo mide y registra.
-        return nil
+        let v = Bundle.main.object(forInfoDictionaryKey: "NyxelTD") as? String
+        guard let v, !v.isEmpty else { return nil }
+        return v
     }
 }

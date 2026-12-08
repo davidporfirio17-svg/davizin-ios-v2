@@ -29,7 +29,27 @@ enum NyxelAntiTamper {
         if hasFridaNamedPipe() { return .suspect("DBG-005") }
         if hasExceptionPortHijack() { return .suspect("DBG-006") }
         if hasSuspiciousFiles() { return .suspect("DBG-007") }
+        if hasFridaThreads() { return .suspect("DBG-008") }
         return .pass
+    }
+
+    private static var monitorTimer: DispatchSourceTimer?
+
+    /// Monitoreo continuo: re-inspecciona cada pocos segundos (no solo al
+    /// arranque). Al primer indicio marca el runtime como manipulado y reporta
+    /// el código al Worker para baneo remoto del UDID. Idempotente.
+    static func startContinuousMonitoring(interval: TimeInterval = 7) {
+        guard monitorTimer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        t.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(2))
+        t.setEventHandler {
+            if case .suspect(let code) = inspect() {
+                NyxelRuntimeState.shared.markTampered(code: code)
+                NyxelGuardNet.shared.reportTamper(code: code)
+            }
+        }
+        monitorTimer = t
+        t.resume()
     }
 
     /// Llama a `ptrace(PT_DENY_ATTACH)` para que iOS no permita engancharle un
@@ -131,6 +151,30 @@ enum NyxelAntiTamper {
         }
         if kr != KERN_SUCCESS { return false }
         return count > 0 && ports != mach_port_t(MACH_PORT_NULL)
+    }
+
+    /// Enumera los hilos del proceso y busca nombres típicos del runtime de
+    /// Frida (`gum-js-loop`, `gmain`, `gdbus`, `pool-frida`). Es una señal fuerte:
+    /// esos hilos solo existen si Frida está inyectado.
+    private static func hasFridaThreads() -> Bool {
+        var threads: thread_act_array_t?
+        var count = mach_msg_type_number_t(0)
+        guard task_threads(mach_task_self_, &threads, &count) == KERN_SUCCESS, let threads else { return false }
+        defer {
+            let raw = UnsafeRawPointer(threads)
+            vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: raw)),
+                          vm_size_t(Int(count) * MemoryLayout<thread_act_t>.stride))
+        }
+        let needles = ["gum-js-loop", "gmain", "gdbus", "pool-frida", "frida"]
+        var buf = [CChar](repeating: 0, count: 256)
+        for i in 0..<Int(count) {
+            guard let pt = pthread_from_mach_thread_np(threads[i]) else { continue }
+            if pthread_getname_np(pt, &buf, buf.count) == 0 {
+                let name = String(cString: buf).lowercased()
+                if !name.isEmpty, needles.contains(where: { name.contains($0) }) { return true }
+            }
+        }
+        return false
     }
 
     private static func hasSuspiciousFiles() -> Bool {

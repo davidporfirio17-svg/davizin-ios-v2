@@ -72,6 +72,14 @@ final class NyxelV2Bridge: ObservableObject {
                         hwid: KeyValidator.getDeviceHWID()
                     )
 
+                    // Heartbeat: re-validación continua con revocación en caliente.
+                    NyxelGuardNet.shared.onRevoke = { [weak self] reason in
+                        guard let self else { return }
+                        NyxelLogStore.shared.append(.error, "Sesión revocada · \(reason)")
+                        self.logout()
+                    }
+                    NyxelGuardNet.shared.start(key: upperKey)
+
                     self.startCountdown()
                     let modeCount = DavizinModeCatalog.enabledModes(for: self.selectedGame).count
                     let fileCount = KeyValidator.cachedFiles.count
@@ -109,6 +117,7 @@ final class NyxelV2Bridge: ObservableObject {
         operationState = .idle
         UserDefaults.standard.removeObject(forKey: Self.savedKeyUD)
         KeyValidator.clearSession()
+        NyxelGuardNet.shared.stop()
         NyxelAuthorizationState.shared.clear()
         NyxelCleanupFlow.finishCycle()
         NyxelActivityLog.record("V2Bridge: sesion cerrada")
