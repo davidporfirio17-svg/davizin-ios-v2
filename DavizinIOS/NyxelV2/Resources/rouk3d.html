@@ -945,6 +945,11 @@
   // Actualiza la mini ventana flotante pegada al chip CUELLO con el holo
   // seleccionado. Si no hay holo o la cuenta no tiene acceso, se oculta.
   function updateHoloMini(id){
+    // Notifica a Swift del holo activo para que el inject lo encadene.
+    try{
+      var br=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.nyxel;
+      if(br) br.postMessage({t:'selectHolo', id: id||''});
+    }catch(e){}
     var mini=document.getElementById('holoMini');
     var img=document.getElementById('holoMiniImg');
     var ph=document.getElementById('holoMiniPh');

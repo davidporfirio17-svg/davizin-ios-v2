@@ -206,6 +206,11 @@ struct Hero3DWebView: UIViewRepresentable {
                     NyxelActivityLog.record("WebView: modo seleccionado → \(mode.id)")
                 }
 
+            case "selectHolo":
+                let holoId = (body["id"] as? String) ?? ""
+                NyxelV2Bridge.shared.selectedHoloId = holoId
+                NyxelActivityLog.record("WebView: holo seleccionado → \(holoId.isEmpty ? "(ninguno)" : holoId)")
+
             case "inject":
                 let modeId = (body["id"] as? String) ?? ""
                 let holoId = (body["holo"] as? String) ?? ""

@@ -12,6 +12,9 @@ final class NyxelV2Bridge: ObservableObject {
     @Published var isLoggedIn: Bool = false
     @Published var selectedGame: DavizinGame = .freeFireMax
     @Published var selectedMode: DavizinMode?
+    /// Id del holograma elegido en la ventanita del WebView. "" = ninguno.
+    /// El motor lee esto al final de `inject()` para encadenar el holograma.
+    @Published var selectedHoloId: String = ""
     @Published var operationState: NyxelV2OperationState = .idle
     @Published var isInjected: Bool = false
     @Published var modesVersion: Int = 0
@@ -197,24 +200,38 @@ final class NyxelV2Bridge: ObservableObject {
             NyxelActivityLog.record("V2Bridge: inyeccion iniciada game=\(game.rawValue) mode=\(mode.id) iOS=\(NyxelDeviceInfo.osVersion) método=\(method)")
             NyxelLogStore.shared.append(.info, "Inyección · modo=\(mode.id) · juego=\(game.rawValue) · \(method)")
 
+            let holoToChain = self.selectedHoloId
+
             let runInject = { [weak self] in
                 DispatchQueue.global(qos: .userInitiated).async {
                     let result = InjectorService.inject(game: game, mode: mode, key: key, hwid: hwid)
                     DispatchQueue.main.async {
                         guard let self else { return }
-                        self.operationInFlight = false
                         if result.success {
-                            self.operationState = .succeeded(result.message)
                             self.isInjected = true
                             NyxelInjectCounter.shared.bump()
                             NyxelCleanupFlow.markInjectionSucceeded(for: game)
                             NyxelActivityLog.record("V2Bridge: inyeccion completada OK — \(mode.id) vía \(method)")
                             NyxelLogStore.shared.append(.info, "Inyección OK · \(mode.id) · \(method)")
+                            // Encadena holograma si hay uno activo en la ventanita.
+                            if !holoToChain.isEmpty {
+                                self.operationInFlight = false // libera para que injectHolo pueda correr
+                                NyxelActivityLog.record("V2Bridge: encadenando holo=\(holoToChain) tras modo \(mode.id)")
+                                self.injectHolo(id: holoToChain) { okHolo, msgHolo in
+                                    let combined = okHolo
+                                        ? "\(result.message) · Holograma \(holoToChain) aplicado."
+                                        : "\(result.message) · Holograma \(holoToChain) falló: \(msgHolo)"
+                                    completion(true, combined)
+                                }
+                                return
+                            }
+                            self.operationState = .succeeded(result.message)
                         } else {
                             self.operationState = .failed(result.message)
                             NyxelActivityLog.record("V2Bridge: inyeccion falló — \(result.message)")
                             NyxelLogStore.shared.append(.error, "Inyección FAIL · \(result.message)")
                         }
+                        self.operationInFlight = false
                         completion(result.success, result.message)
                     }
                 }
