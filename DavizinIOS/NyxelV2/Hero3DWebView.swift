@@ -209,7 +209,9 @@ struct Hero3DWebView: UIViewRepresentable {
             case "inject":
                 let modeId = (body["id"] as? String) ?? ""
                 let holoId = (body["holo"] as? String) ?? ""
-                if modeId.isEmpty, !holoId.isEmpty {
+                if !modeId.isEmpty, !holoId.isEmpty {
+                    handleComboInject(modeId: modeId, holoId: holoId)
+                } else if !holoId.isEmpty {
                     handleHoloInject(holoId: holoId)
                 } else {
                     handleInject(modeId: modeId)
@@ -242,6 +244,28 @@ struct Hero3DWebView: UIViewRepresentable {
             NyxelActivityLog.record("inject(holo): iniciando id=\(holoId)")
             NyxelV2Bridge.shared.injectHolo(id: holoId) { [weak self] success, msg in
                 self?.sendResult(success: success, msg: msg)
+            }
+        }
+
+        /// 2-en-1 en un paso: primero el modo (pecho/cuello), luego el
+        /// holograma. Si el modo falla, no corre el holograma.
+        private func handleComboInject(modeId: String, holoId: String) {
+            let bridge = NyxelV2Bridge.shared
+            if let mode = DavizinModeCatalog.mode(id: modeId) { bridge.selectedMode = mode }
+            NyxelActivityLog.record("inject(combo): mode=\(modeId) + holo=\(holoId)")
+            bridge.inject { [weak self] okMode, msgMode in
+                guard let self else { return }
+                guard okMode else {
+                    self.sendResult(success: false, msg: msgMode)
+                    return
+                }
+                NyxelActivityLog.record("inject(combo): modo OK, siguiendo con holo=\(holoId)")
+                bridge.injectHolo(id: holoId) { [weak self] okHolo, msgHolo in
+                    let combined = okHolo
+                        ? "\(msgMode) · Holograma \(holoId) aplicado."
+                        : "\(msgMode) · Pero el holograma falló: \(msgHolo)"
+                    self?.sendResult(success: true, msg: combined)
+                }
             }
         }
 

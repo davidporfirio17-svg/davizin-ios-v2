@@ -841,17 +841,21 @@
   }
   buildHolos();
 
-  // Mini interactiva: tap → siguiente holograma real; swipe horizontal
-  // también cicla (izq = anterior, der = siguiente).
+  // Mini interactiva: cicla entre {holo1, holo2, ..., VACÍO}. Vacío significa
+  // que el usuario NO quiere inyectar holograma. Con 1 solo holo, el ciclo
+  // es {rgb, VACÍO, rgb, ...} — swipe = toggle. selectedHolo='' = vacío.
   function cycleHolo(dir){
     if(!HOLOS.length)return;
     var reales=[];
     for(var i=0;i<HOLOS.length;i++){if(!HOLOS[i].none)reales.push(HOLOS[i]);}
-    if(!reales.length)return;
+    if(!reales.length){ selectedHolo=''; updateHoloMini(''); return; }
+    // Estado total: índices 0..reales.length (el último es VACÍO).
     var cur=-1;
-    for(var j=0;j<reales.length;j++){if(reales[j].id===selectedHolo){cur=j;break;}}
-    var next=((cur+dir)%reales.length+reales.length)%reales.length;
-    selectedHolo=reales[next].id;
+    if(selectedHolo==='') cur=reales.length;
+    else for(var j=0;j<reales.length;j++){if(reales[j].id===selectedHolo){cur=j;break;}}
+    var total=reales.length+1;
+    var next=((cur+dir)%total+total)%total;
+    selectedHolo = (next===reales.length) ? '' : reales[next].id;
     updateHoloMini(selectedHolo);
     nhaptic('light');
   }
