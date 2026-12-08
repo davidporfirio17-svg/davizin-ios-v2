@@ -17,12 +17,31 @@ on:
 jobs:
   build:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'admin' }}
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
     - name: Checkout
       uses: actions/checkout@v4
       with:
         submodules: recursive
+
+    - name: Diagnostics + seleccionar Xcode más nuevo
+      run: |
+        set -euo pipefail
+        echo "== imagen del runner =="
+        sw_vers || true
+        echo "== Xcodes instalados =="
+        ls -d /Applications/Xcode*.app 2>/dev/null || true
+        echo "== Xcode actual (antes) =="
+        xcodebuild -version || true
+        NEWEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)
+        if [ -n "${NEWEST:-}" ]; then
+          echo "seleccionando $NEWEST"
+          sudo xcode-select -s "$NEWEST/Contents/Developer" || true
+        fi
+        echo "== Xcode actual (después) =="
+        xcodebuild -version || true
+        echo "== SDKs iOS disponibles =="
+        xcodebuild -showsdks 2>/dev/null | grep -i ios || true
 
     - name: Cache Rust target directory
       uses: actions/cache@v4
