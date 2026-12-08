@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // NyxelApp — wizard de 3 pasos (LICENCIA → UDID → HOME).
 // BlackGlass en todo: nada de cyan en botones ni en inputs. Mismo lenguaje
@@ -138,6 +139,19 @@ struct NyxelApp: View {
             pill(.udid)
         }
         .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    /// Abre Safari con el endpoint del worker que sirve el .mobileconfig
+    /// firmado para obtener el UDID real. El worker guarda UDID↔HWID al
+    /// recibir el POST del dispositivo con el plist PKCS#7 firmado por
+    /// Apple. Al volver a la app, el próximo login ya trae el UDID bindeado.
+    private func openUDIDEnrollment() {
+        let hwid = KeyValidator.getDeviceHWID()
+        let host = NyxelStringShield.workerHostDZ
+        let urlStr = "https://\(host)/udid/start?hwid=\(hwid)"
+        guard let url = URL(string: urlStr) else { return }
+        NyxelActivityLog.record("V2: abriendo enrolamiento UDID → Safari")
+        UIApplication.shared.open(url)
     }
 
     private func pill(_ s: Step) -> some View {
@@ -347,14 +361,19 @@ struct NyxelApp: View {
 
                 Spacer(minLength: 0)
 
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 10, weight: .bold))
-                    Text("Obtener UDID")
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
+                Button {
+                    openUDIDEnrollment()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("Obtener UDID real")
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(NyxelPalette.accent)
                 }
-                .foregroundStyle(Color.white.opacity(0.75))
+                .buttonStyle(.plain)
             }
             .frame(maxWidth: .infinity, alignment: .center)
 
