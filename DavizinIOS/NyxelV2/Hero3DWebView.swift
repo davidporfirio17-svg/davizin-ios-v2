@@ -159,15 +159,17 @@ struct Hero3DWebView: UIViewRepresentable {
             // como GET. Vamos probando hasta que una devuelva un image/*.
             let host = NyxelStringShield.workerHostDZ
             let base = "https://" + host + NyxelStringShield.pathFiles + id
+            let holoBase = "https://" + host + "/api/v1/hologramas/" + id
+            let holoBase2 = "https://" + host + "/api/v1/holograma/" + id
             let variants: [(String, String)] = [
+                ("POST", holoBase),
+                ("GET",  holoBase),
+                ("POST", holoBase2),
+                ("GET",  holoBase2),
                 ("POST", base),
                 ("GET",  base),
                 ("GET",  base + "/image"),
-                ("GET",  base + "/photo"),
-                ("GET",  base + "/preview"),
-                ("GET",  base + "?preview=1"),
-                ("GET",  base + ".png"),
-                ("GET",  base + ".jpg")
+                ("GET",  base + "/photo")
             ]
             func tryVariant(_ idx: Int) {
                 if idx >= variants.count {
@@ -186,12 +188,18 @@ struct Hero3DWebView: UIViewRepresentable {
                 if method == "POST" {
                     request.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key, "udid": hwid])
                 }
-                URLSession.shared.dataTask(with: request) { data, resp, _ in
+                NyxelCertPinning.shared.session.dataTask(with: request) { data, resp, _ in
                     let http = resp as? HTTPURLResponse
                     let status = http?.statusCode ?? -1
                     let ct = http?.value(forHTTPHeaderField: "Content-Type") ?? ""
                     let bytes = data?.count ?? 0
-                    NyxelActivityLog.record("Holo[\(id)] \(method) \(urlStr.suffix(60)) → \(status) ct=\(ct) \(bytes)B")
+                    let pathOnly = URL(string: urlStr)?.path ?? urlStr
+                    if status != 200, let d = data, !d.isEmpty, bytes < 400 {
+                        let body = String(data: d, encoding: .utf8) ?? ""
+                        NyxelActivityLog.record("Holo[\(id)] \(method) \(pathOnly) → \(status) body=\(body)")
+                    } else {
+                        NyxelActivityLog.record("Holo[\(id)] \(method) \(pathOnly) → \(status) ct=\(ct) \(bytes)B")
+                    }
                     guard status == 200, let data, !data.isEmpty else {
                         tryVariant(idx + 1); return
                     }
