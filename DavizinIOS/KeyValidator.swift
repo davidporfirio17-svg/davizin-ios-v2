@@ -187,7 +187,19 @@ class KeyValidator {
         let stored = (UserDefaults.standard.string(forKey: "nyxel_v2_udid") ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .uppercased()
-        return stored.isEmpty ? getDeviceHWID() : stored
+        // Solo usar el UDID guardado si tiene forma válida (igual que el worker:
+        // [0-9A-F-]{24,40}). Si quedó un valor basura/parcial de un intento anterior
+        // —el campo del paso 2 se persiste en cada tecla— ignóralo y usa el IDFV, así
+        // el paso de licencia nunca se bloquea por un UDID mal guardado (UDID_INVALID).
+        return isValidUDIDShape(stored) ? stored : getDeviceHWID()
+    }
+
+    /// Forma aceptada por el servidor para el UDID: 24–40 caracteres hex (y guiones).
+    /// No valida que sea un UDID "real" de Apple, solo que tenga forma legítima.
+    static func isValidUDIDShape(_ s: String) -> Bool {
+        let v = s.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard v.count >= 24, v.count <= 40 else { return false }
+        return v.allSatisfy { ($0 >= "0" && $0 <= "9") || ($0 >= "A" && $0 <= "F") || $0 == "-" }
     }
 
     static func getDeviceModel() -> String {

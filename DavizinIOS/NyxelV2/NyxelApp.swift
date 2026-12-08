@@ -386,6 +386,12 @@ struct NyxelApp: View {
 
             primaryButton(title: "Verificar y entrar", icon: "shield.fill") {
                 guard !udid.isEmpty else { return }
+                // El campo se persiste en cada tecla: valida la forma antes de revalidar
+                // para no guardar un UDID basura que luego bloquee el login (UDID_INVALID).
+                guard KeyValidator.isValidUDIDShape(udid) else {
+                    loginError = "Ese UDID no tiene el formato correcto. Usa \"Obtener UDID real\" y pégalo completo."
+                    return
+                }
                 // Re-login para que el token de sesión quede atado al UDID real
                 // (no al IDFV con el que se validó en el paso de licencia).
                 NyxelActivityLog.record("V2: UDID ingresado, revalidando con UDID real")
