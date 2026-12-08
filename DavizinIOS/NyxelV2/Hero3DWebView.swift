@@ -105,7 +105,6 @@ struct Hero3DWebView: UIViewRepresentable {
         /// hay ninguno, la sección se oculta en el HTML. Cada card espera la
         /// imagen vía NYXEL_setHoloImage; sin imagen, el thumb queda vacío.
         func populateHolos(in webView: WKWebView) {
-            Self.probeHologramEndpoints()
             let holoFiles = KeyValidator.cachedFiles.filter { Self.isHoloFile($0) }
             NyxelActivityLog.record("Holo: \(holoFiles.count) holograma(s) detectado(s) de \(KeyValidator.cachedFiles.count) files")
 
@@ -138,11 +137,13 @@ struct Hero3DWebView: UIViewRepresentable {
             }
         }
 
-        /// Un file cuenta como holograma si su mime es image/*, o su id/ipa_label
-        /// contiene "holo", o su route arranca con /holo. Así cubre las 3
-        /// convenciones posibles del admin (etiqueta libre, id prefijado, ruta
-        /// dedicada), sin tocar el worker.
+        /// Un file cuenta como holograma si NO reemplaza ningún archivo del
+        /// juego: los modos (pecho/cuello) traen `replaces` apuntando al
+        /// assetindexer; los hologramas (ej. "rgb") no tienen `replaces` ni
+        /// tamaño. También acepta mime image/* o id/label con "holo".
         private static func isHoloFile(_ f: KeyFileInfo) -> Bool {
+            let replaces = (f.replaces ?? "").trimmingCharacters(in: .whitespaces)
+            if replaces.isEmpty { return true }
             let mime = (f.mime ?? "").lowercased()
             if mime.hasPrefix("image/") { return true }
             let id = (f.id ?? "").lowercased()
@@ -151,77 +152,74 @@ struct Hero3DWebView: UIViewRepresentable {
             return id.contains("holo") || label.contains("holo") || route.hasPrefix("/holo")
         }
 
-        /// Probe one-shot a varios endpoints candidatos para descubrir dónde
-        /// expone el worker los hologramas subidos por el admin. Loguea status
-        /// + primeros 400B del body de cada uno. Correr sólo con sesión activa.
-        private static func probeHologramEndpoints() {
-            guard let key = KeyValidator.currentSessionToken, !key.isEmpty else {
-                NyxelActivityLog.record("Holo[probe] sin session token"); return
-            }
-            let hwid = KeyValidator.getDeviceHWID()
-            let host = NyxelStringShield.workerHostDZ
-            let candidates = [
-                "/api/v1/hologramas",
-                "/api/v1/holograms",
-                "/api/v1/holos",
-                "/api/v1/holograma/list",
-                "/api/v1/user/hologramas",
-                "/api/v1/me/hologramas",
-                "/api/v1/account/hologramas"
-            ]
-            for path in candidates {
-                guard let url = URL(string: "https://" + host + path) else { continue }
-                for method in ["POST", "GET"] {
-                    var req = URLRequest(url: url)
-                    req.httpMethod = method
-                    req.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
-                    req.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
-                    req.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
-                    KeyValidator.applySecurityHeaders(to: &req)
-                    req.timeoutInterval = 10
-                    if method == "POST" {
-                        req.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key, "udid": hwid])
-                    }
-                    URLSession.shared.dataTask(with: req) { data, resp, _ in
-                        let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                        let snippet: String = {
-                            guard let d = data, !d.isEmpty else { return "" }
-                            let s = String(data: d.prefix(400), encoding: .utf8) ?? "<non-utf8 \(d.count)B>"
-                            return s.replacingOccurrences(of: "\n", with: " ")
-                        }()
-                        NyxelActivityLog.record("Holo[probe] \(method) \(path) → \(status) · \(snippet)")
-                    }.resume()
-                }
-            }
-        }
-
         private static func fetchHoloImage(id: String, key: String, hwid: String, completion: @escaping (String?) -> Void) {
-            let base = "https://" + NyxelStringShield.workerHostDZ + NyxelStringShield.pathFiles
-            guard let url = URL(string: base + id) else { completion(nil); return }
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
-            request.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
-            request.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
-            KeyValidator.applySecurityHeaders(to: &request)
-            request.timeoutInterval = 15
-            let body: [String: String] = ["key": key, "udid": hwid]
-            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-
-            URLSession.shared.dataTask(with: request) { data, resp, _ in
-                guard let data, !data.isEmpty,
-                      let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-                    NyxelActivityLog.record("Holo: descarga \(id) falló HTTP=\((resp as? HTTPURLResponse)?.statusCode ?? -1)")
+            // Prueba varias convenciones típicas para la foto del holograma.
+            // El worker podría exponerla en el mismo endpoint (POST /files/<id>)
+            // devolviendo image/*, o en una sub-ruta /image /photo /preview, o
+            // como GET. Vamos probando hasta que una devuelva un image/*.
+            let host = NyxelStringShield.workerHostDZ
+            let base = "https://" + host + NyxelStringShield.pathFiles + id
+            let variants: [(String, String)] = [
+                ("POST", base),
+                ("GET",  base),
+                ("GET",  base + "/image"),
+                ("GET",  base + "/photo"),
+                ("GET",  base + "/preview"),
+                ("GET",  base + "?preview=1"),
+                ("GET",  base + ".png"),
+                ("GET",  base + ".jpg")
+            ]
+            func tryVariant(_ idx: Int) {
+                if idx >= variants.count {
+                    NyxelActivityLog.record("Holo: imagen \(id) no encontrada en ninguna variante")
                     completion(nil); return
                 }
-                let mime: String = {
-                    if let ct = http.value(forHTTPHeaderField: "Content-Type"), !ct.isEmpty { return ct }
-                    return "image/png"
-                }()
-                let dataUrl = "data:\(mime);base64,\(data.base64EncodedString())"
-                NyxelActivityLog.record("Holo: imagen \(id) OK \(data.count)B mime=\(mime)")
-                completion(dataUrl)
-            }.resume()
+                let (method, urlStr) = variants[idx]
+                guard let url = URL(string: urlStr) else { tryVariant(idx + 1); return }
+                var request = URLRequest(url: url)
+                request.httpMethod = method
+                request.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
+                request.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
+                request.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
+                KeyValidator.applySecurityHeaders(to: &request)
+                request.timeoutInterval = 12
+                if method == "POST" {
+                    request.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key, "udid": hwid])
+                }
+                URLSession.shared.dataTask(with: request) { data, resp, _ in
+                    let http = resp as? HTTPURLResponse
+                    let status = http?.statusCode ?? -1
+                    let ct = http?.value(forHTTPHeaderField: "Content-Type") ?? ""
+                    let bytes = data?.count ?? 0
+                    NyxelActivityLog.record("Holo[\(id)] \(method) \(urlStr.suffix(60)) → \(status) ct=\(ct) \(bytes)B")
+                    guard status == 200, let data, !data.isEmpty else {
+                        tryVariant(idx + 1); return
+                    }
+                    // Acepta image/* directo, o JSON con { image_url | photo | data_url | base64 }
+                    if ct.lowercased().hasPrefix("image/") {
+                        let dataUrl = "data:\(ct);base64,\(data.base64EncodedString())"
+                        completion(dataUrl); return
+                    }
+                    if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        if let b64 = (obj["base64"] ?? obj["data_url"]) as? String, !b64.isEmpty {
+                            let payload = b64.contains(",") ? b64 : "data:image/png;base64,\(b64)"
+                            completion(payload); return
+                        }
+                        if let url2 = (obj["image_url"] ?? obj["photo"] ?? obj["url"]) as? String, let u = URL(string: url2) {
+                            URLSession.shared.dataTask(with: u) { d2, r2, _ in
+                                let m = (r2 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? "image/png"
+                                guard let d2, !d2.isEmpty else { tryVariant(idx + 1); return }
+                                completion("data:\(m);base64,\(d2.base64EncodedString())")
+                            }.resume()
+                            return
+                        }
+                        let snippet = String(data: data.prefix(300), encoding: .utf8) ?? ""
+                        NyxelActivityLog.record("Holo[\(id)] JSON sin campo imagen: \(snippet)")
+                    }
+                    tryVariant(idx + 1)
+                }.resume()
+            }
+            tryVariant(0)
         }
 
         func userContentController(_ userContentController: WKUserContentController,
