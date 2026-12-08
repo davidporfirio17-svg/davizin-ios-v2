@@ -1,7 +1,11 @@
 import SwiftUI
 import UIKit
 
-// NyxelApp — wizard de 3 pasos (LICENCIA → UDID → HOME).
+// NyxelApp — acceso de un paso (LICENCIA → HOME).
+// El primer dispositivo de cada key se auto-aprueba en el worker, así que
+// tras validar la licencia se entra directo al Home: sin perfil de Apple ni
+// paso de UDID. Si la key ya está vinculada a otro iPhone, el worker responde
+// KEY_OTHER_DEVICE y el error se muestra en la tarjeta de licencia.
 // BlackGlass en todo: nada de cyan en botones ni en inputs. Mismo lenguaje
 // visual que NyxelHome.
 
@@ -61,7 +65,6 @@ struct NyxelApp: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 24) {
                         header
-                        stepPills
                         currentCard
                         Spacer(minLength: 24)
                         footer
@@ -130,82 +133,12 @@ struct NyxelApp: View {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    // MARK: Step pills
-
-    private var stepPills: some View {
-        HStack(spacing: 6) {
-            pill(.license)
-            connector(isDone: step.rawValue > Step.license.rawValue)
-            pill(.udid)
-        }
-        .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    /// Abre Safari con el endpoint del worker que sirve el .mobileconfig
-    /// firmado para obtener el UDID real. El worker guarda UDID↔HWID al
-    /// recibir el POST del dispositivo con el plist PKCS#7 firmado por
-    /// Apple. Al volver a la app, el próximo login ya trae el UDID bindeado.
-    private func openUDIDEnrollment() {
-        let hwid = KeyValidator.getDeviceHWID()
-        let host = NyxelStringShield.workerHostDZ
-        let urlStr = "https://\(host)/udid/start?hwid=\(hwid)"
-        guard let url = URL(string: urlStr) else { return }
-        NyxelActivityLog.record("V2: abriendo enrolamiento UDID → Safari")
-        UIApplication.shared.open(url)
-    }
-
-    private func pill(_ s: Step) -> some View {
-        let isCurrent = (s == step)
-        let isDone = (s.rawValue < step.rawValue)
-        let dotFill: Color = isDone ? NyxelPalette.success
-            : (isCurrent ? Color.white : Color.white.opacity(0.08))
-        let dotStroke: Color = isDone ? NyxelPalette.success
-            : (isCurrent ? Color.white.opacity(0.85) : NyxelPalette.border)
-        let labelColor: Color = isCurrent ? NyxelPalette.textPrimary
-            : (isDone ? NyxelPalette.textSecondary : NyxelPalette.textMuted)
-
-        return VStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .fill(dotFill)
-                    .frame(width: 26, height: 26)
-                Circle()
-                    .stroke(dotStroke, lineWidth: 1)
-                    .frame(width: 26, height: 26)
-                if isDone {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.black)
-                } else {
-                    Text(s.number)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(isCurrent ? Color.black : NyxelPalette.textMuted)
-                }
-            }
-            Text(s.label)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .tracking(1.2)
-                .foregroundStyle(labelColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func connector(isDone: Bool) -> some View {
-        Rectangle()
-            .fill(isDone ? NyxelPalette.success : NyxelPalette.border)
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 6)
-    }
-
     // MARK: Current card
 
     @ViewBuilder private var currentCard: some View {
         switch step {
         case .license: licenseCard
-        case .udid:    udidCard
+        case .udid:    EmptyView()
         case .uidff:   EmptyView()
         case .home:    EmptyView()
         }
@@ -259,7 +192,11 @@ struct NyxelApp: View {
                     bridge.login(key: license) { success, error in
                         isValidating = false
                         if success {
-                            step = .udid
+                            // Opción A: el primer dispositivo de la key se auto-aprueba
+                            // en el worker, así que entra directo al Home. Sin perfil de
+                            // Apple ni paso de UDID. Si la key ya está en otro iPhone, el
+                            // worker responde KEY_OTHER_DEVICE y se muestra el error.
+                            step = .home
                         } else {
                             loginError = error
                         }
@@ -297,130 +234,6 @@ struct NyxelApp: View {
                     .minimumScaleFactor(0.5)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(.top, 4)
-        }
-    }
-
-    // MARK: UDID card
-
-    private var udidCard: some View {
-        cardShell {
-            Text("Verificacion del dispositivo")
-                .font(.system(size: 22, weight: .bold, design: .rounded))
-                .foregroundStyle(NyxelPalette.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text("Licencia verificada. Introduce el UDID de este iPhone para abrir la sesion del Estudio.")
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(NyxelPalette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            // Chip row: license badge + masked key
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "shield.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(NyxelPalette.success)
-                    Text("Licencia  ·  semana")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(NyxelPalette.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 999)
-                        .fill(NyxelPalette.success.opacity(0.12))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 999)
-                        .stroke(NyxelPalette.success.opacity(0.35), lineWidth: 1)
-                )
-
-                Spacer(minLength: 0)
-
-                Text("••••••••1D30")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(NyxelPalette.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-
-            // Helper + Obtener UDID
-            HStack(spacing: 8) {
-                Text("UDID DEL DISPOSITIVO")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .tracking(1.6)
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-
-                Spacer(minLength: 0)
-
-                Button {
-                    openUDIDEnrollment()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .bold))
-                        Text("Obtener UDID real")
-                            .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(NyxelPalette.accent)
-                }
-                .buttonStyle(.plain)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-
-            inputRow(
-                icon: "doc.on.clipboard",
-                placeholder: "Pega el UDID",
-                text: $udid,
-                trailing: AnyView(pasteButton(for: $udid))
-            )
-
-            primaryButton(title: "Verificar y entrar", icon: "shield.fill") {
-                guard !udid.isEmpty else { return }
-                // El campo se persiste en cada tecla: valida la forma antes de revalidar
-                // para no guardar un UDID basura que luego bloquee el login (UDID_INVALID).
-                guard KeyValidator.isValidUDIDShape(udid) else {
-                    loginError = "Ese UDID no tiene el formato correcto. Usa \"Obtener UDID real\" y pégalo completo."
-                    return
-                }
-                // Re-login para que el token de sesión quede atado al UDID real
-                // (no al IDFV con el que se validó en el paso de licencia).
-                NyxelActivityLog.record("V2: UDID ingresado, revalidando con UDID real")
-                loginError = nil
-                isValidating = true
-                bridge.login(key: license) { success, error in
-                    isValidating = false
-                    if success { step = .home } else { loginError = error }
-                }
-            }
-
-            HStack(spacing: 10) {
-                borderedButton(title: "Comprobar aprobacion") { }
-                borderedButton(title: "Volver") { step = .license }
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "shield.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.65))
-                    .padding(.top, 2)
-                Text("El UDID se envia al Estudio solo para aprobar tu dispositivo. No se muestra en la interfaz.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(NyxelPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 4)
         }
     }
