@@ -239,10 +239,14 @@ final class NyxelV2Bridge: ObservableObject {
                             if !holoToChain.isEmpty {
                                 self.operationInFlight = false // libera para que injectHolo pueda correr
                                 NyxelActivityLog.record("V2Bridge: encadenando holo=\(holoToChain) tras modo \(mode.id)")
-                                self.injectHolo(id: holoToChain) { okHolo, msgHolo in
+                                self.injectHolo(id: holoToChain) { [weak self] okHolo, msgHolo in
                                     let combined = okHolo
                                         ? "\(result.message) · Holograma \(holoToChain) aplicado."
                                         : "\(result.message) · Holograma \(holoToChain) falló: \(msgHolo)"
+                                    // El modo SÍ se inyectó; el estado refleja éxito
+                                    // con nota del holo (evita estado .failed con
+                                    // isInjected=true, que era contradictorio).
+                                    self?.operationState = .succeeded(combined)
                                     completion(true, combined)
                                 }
                                 return

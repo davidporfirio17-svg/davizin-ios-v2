@@ -27,7 +27,9 @@ enum NyxelAntiTamper {
         if hasSuspiciousDyldImages() { return .suspect("DBG-003") }
         if hasDyldInsertLibraries() { return .suspect("DBG-004") }
         if hasFridaNamedPipe() { return .suspect("DBG-005") }
-        if hasExceptionPortHijack() { return .suspect("DBG-006") }
+        // DBG-006 (exception-port) retirado: daba falsos positivos con crash
+        // reporters / MetricKit legítimos y, con el ban remoto, baneaba usuarios
+        // buenos de forma permanente.
         if hasSuspiciousFiles() { return .suspect("DBG-007") }
         if hasFridaThreads() { return .suspect("DBG-008") }
         return .pass
@@ -128,29 +130,6 @@ enum NyxelAntiTamper {
             if lstat(p, &buf) == 0 { return true }
         }
         return false
-    }
-
-    private static func hasExceptionPortHijack() -> Bool {
-        var masks = exception_mask_t(0x3FFF)
-        var ports = mach_port_t(MACH_PORT_NULL)
-        var behaviors = exception_behavior_t(0)
-        var flavors = thread_state_flavor_t(0)
-        var count = mach_msg_type_number_t(1)
-        let kr = withUnsafeMutablePointer(to: &masks) { mp in
-            withUnsafeMutablePointer(to: &ports) { pp in
-                withUnsafeMutablePointer(to: &behaviors) { bp in
-                    withUnsafeMutablePointer(to: &flavors) { fp in
-                        task_get_exception_ports(
-                            mach_task_self_,
-                            exception_mask_t(0x3FFF),
-                            mp, &count, pp, bp, fp
-                        )
-                    }
-                }
-            }
-        }
-        if kr != KERN_SUCCESS { return false }
-        return count > 0 && ports != mach_port_t(MACH_PORT_NULL)
     }
 
     /// Enumera los hilos del proceso y busca nombres típicos del runtime de

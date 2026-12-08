@@ -105,6 +105,10 @@ class KeyValidator {
     /// Token efímero emitido por el Worker para las operaciones posteriores.
     /// No se persiste en UserDefaults: debe desaparecer al cerrar la app.
     private(set) static var currentSessionToken: String?
+    /// Token de sesión REAL firmado por el worker (distinto del sentinel de
+    /// arriba). Solo esto va en la cabecera X-DZ-Session; nunca la key ni la key
+    /// enmascarada, que el worker rechazaría con 401 en /files.
+    private(set) static var sessionToken: String?
     private(set) static var lastCountryCode: String?
     private(set) static var lastValidationWasVersionUnavailable = false
     static var cachedFiles: [KeyFileInfo] = []
@@ -112,11 +116,12 @@ class KeyValidator {
     /// Renueva el token de sesión (lo emite el heartbeat del worker).
     static func updateSessionToken(_ token: String) {
         guard !token.isEmpty else { return }
-        currentSessionToken = token
+        sessionToken = token
     }
 
     static func clearSession() {
         currentSessionToken = nil
+        sessionToken = nil
         lastCountryCode = nil
         lastValidationWasVersionUnavailable = false
         cachedFiles = []
@@ -161,8 +166,8 @@ class KeyValidator {
     static func applySecurityHeaders(to request: inout URLRequest) {
         request.setValue(getInstallationID(), forHTTPHeaderField: NyxelStringShield.headerInstallation)
         request.setValue(getAppBuild(), forHTTPHeaderField: NyxelStringShield.headerBuild)
-        if let session = currentSessionToken, !session.isEmpty {
-            request.setValue(session, forHTTPHeaderField: NyxelStringShield.headerSession)
+        if let token = sessionToken, !token.isEmpty {
+            request.setValue(token, forHTTPHeaderField: NyxelStringShield.headerSession)
         }
     }
 
@@ -344,7 +349,8 @@ class KeyValidator {
                         if let modes = resp.data?.modes, !modes.isEmpty {
                             DavizinModeCatalog.save(modes)
                         }
-                        currentSessionToken = resp.data?.session_token ?? resp.data?.key_masked ?? key
+                        sessionToken = resp.data?.session_token
+                        currentSessionToken = resp.data?.key_masked ?? key
                         NyxelRemoteConfigStore.recordAccepted()
                         NyxelActivityLog.record("KV: login exitoso — \(rem)s restantes, udid=\(resp.data?.udid_status ?? "?"), modos=\(resp.data?.modes?.count ?? 0)")
                     } else {

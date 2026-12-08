@@ -19,11 +19,15 @@ import CryptoKit
 final class NyxelCertPinning: NSObject, URLSessionDelegate {
     static let shared = NyxelCertPinning()
 
-    /// Pines SPKI (SHA-256 de la clave pública, en base64). Vacío = modo medición.
-    /// Se rellena con el/los pin(es) de la cadena Cloudflare (preferir el
-    /// intermedio, que es estable por años) una vez capturados en dispositivo.
+    /// Pines (SHA-256 en base64 de la clave pública tal como la calcula ESTA app:
+    /// `SHA256(SecKeyCopyExternalRepresentation)`, que es la clave cruda, NO el
+    /// SubjectPublicKeyInfo DER). Por eso el valor hay que capturarlo del log
+    /// `PIN[...]` que esta misma app imprime en modo medición — NO con openssl
+    /// `x509 -pubkey | ... | sha256` (eso da el hash SPKI y NO coincidiría).
+    /// Vacío = modo medición (no bloquea). Preferir el pin del intermedio
+    /// Cloudflare, estable por años.
     private static let pinnedKeySHA256: Set<String> = [
-        // "<base64 del intermedio Cloudflare>",
+        // "<base64 del log PIN[...] de la app>",
     ]
 
     private static let pinnedDomains: Set<String> = {

@@ -25,6 +25,7 @@ final class NyxelGuardNet {
 
     func start(key: String, interval: TimeInterval = 45) {
         stop()
+        lock.lock(); reportedCodes.removeAll(); lock.unlock()
         currentKey = key
         let t = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
         t.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(5))
