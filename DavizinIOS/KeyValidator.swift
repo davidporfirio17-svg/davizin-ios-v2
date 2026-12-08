@@ -173,6 +173,18 @@ class KeyValidator {
         return UUID().uuidString
     }
 
+    /// UDID que se envía al Worker. Si el usuario enroló su UDID real (de Apple,
+    /// pegado en el paso UDID y guardado en `nyxel_v2_udid`), ese es el que viaja
+    /// como `udid` y es el que el Worker tiene vinculado al HWID. Si aún no hay
+    /// UDID real, cae al IDFV (hwid) para no romper el flujo previo al enrolamiento.
+    /// El `hwid` (IDFV) siempre va por separado.
+    static func getUDID() -> String {
+        let stored = (UserDefaults.standard.string(forKey: "nyxel_v2_udid") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        return stored.isEmpty ? getDeviceHWID() : stored
+    }
+
     static func getDeviceModel() -> String {
         NyxelDeviceInfo.machineName
     }
@@ -274,7 +286,7 @@ class KeyValidator {
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         let appBuild = getAppBuild()
 
-        let udid = getDeviceHWID()
+        let udid = getUDID()
         let body: [String: Any] = [
             "key": upperKey,
             "udid": udid,

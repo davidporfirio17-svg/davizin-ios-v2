@@ -617,7 +617,7 @@ class InjectorService {
             KeyValidator.applySecurityHeaders(to: &request)
             request.timeoutInterval = 20
 
-            let udid = KeyValidator.getDeviceHWID()
+            let udid = KeyValidator.getUDID()
             let body: [String: String] = ["key": key, "udid": udid, "installation_id": KeyValidator.getInstallationID()]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
             NyxelRequestSigner.sign(&request, path: url.path, installationID: KeyValidator.getInstallationID())
@@ -700,7 +700,7 @@ class InjectorService {
         KeyValidator.applySecurityHeaders(to: &request)
         request.timeoutInterval = 25
         if method.uppercased() == "POST" {
-            request.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key, "udid": hwid, "installation_id": KeyValidator.getInstallationID()])
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key, "udid": KeyValidator.getUDID(), "installation_id": KeyValidator.getInstallationID()])
         }
         NyxelRequestSigner.sign(&request, path: url.path, installationID: KeyValidator.getInstallationID())
 

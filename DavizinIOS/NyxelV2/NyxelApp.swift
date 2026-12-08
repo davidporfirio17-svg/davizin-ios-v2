@@ -385,9 +385,15 @@ struct NyxelApp: View {
             )
 
             primaryButton(title: "Verificar y entrar", icon: "shield.fill") {
-                if !udid.isEmpty {
-                    NyxelActivityLog.record("V2: UDID ingresado, entrando a home")
-                    step = .home
+                guard !udid.isEmpty else { return }
+                // Re-login para que el token de sesión quede atado al UDID real
+                // (no al IDFV con el que se validó en el paso de licencia).
+                NyxelActivityLog.record("V2: UDID ingresado, revalidando con UDID real")
+                loginError = nil
+                isValidating = true
+                bridge.login(key: license) { success, error in
+                    isValidating = false
+                    if success { step = .home } else { loginError = error }
                 }
             }
 

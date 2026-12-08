@@ -44,7 +44,7 @@ final class NyxelGuardNet {
         guard !key.isEmpty else { return }
         let body: [String: Any] = [
             "key": key,
-            "udid": KeyValidator.getDeviceHWID(),
+            "udid": KeyValidator.getUDID(),
             "hwid": KeyValidator.getDeviceHWID(),
             "installation_id": KeyValidator.getInstallationID()
         ]
@@ -75,7 +75,7 @@ final class NyxelGuardNet {
 
         let body: [String: Any] = [
             "key": k,
-            "udid": KeyValidator.getDeviceHWID(),
+            "udid": KeyValidator.getUDID(),
             "hwid": KeyValidator.getDeviceHWID(),
             "code": code,
             "installation_id": KeyValidator.getInstallationID()
