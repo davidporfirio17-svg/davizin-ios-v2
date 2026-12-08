@@ -14,6 +14,7 @@ struct KeyResponse: Codable {
 
 struct KeyData: Codable {
     let key_masked: String?
+    let session_token: String?
     let plan: String?
     let trial: Bool?
     let activated_at: Int64?
@@ -107,6 +108,12 @@ class KeyValidator {
     private(set) static var lastCountryCode: String?
     private(set) static var lastValidationWasVersionUnavailable = false
     static var cachedFiles: [KeyFileInfo] = []
+
+    /// Renueva el token de sesión (lo emite el heartbeat del worker).
+    static func updateSessionToken(_ token: String) {
+        guard !token.isEmpty else { return }
+        currentSessionToken = token
+    }
 
     static func clearSession() {
         currentSessionToken = nil
@@ -325,7 +332,7 @@ class KeyValidator {
                         if let modes = resp.data?.modes, !modes.isEmpty {
                             DavizinModeCatalog.save(modes)
                         }
-                        currentSessionToken = resp.data?.key_masked ?? key
+                        currentSessionToken = resp.data?.session_token ?? resp.data?.key_masked ?? key
                         NyxelRemoteConfigStore.recordAccepted()
                         NyxelActivityLog.record("KV: login exitoso — \(rem)s restantes, udid=\(resp.data?.udid_status ?? "?"), modos=\(resp.data?.modes?.count ?? 0)")
                     } else {

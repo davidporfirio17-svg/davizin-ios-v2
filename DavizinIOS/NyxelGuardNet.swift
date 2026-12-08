@@ -52,6 +52,8 @@ final class NyxelGuardNet {
         NyxelCertPinning.shared.session.dataTask(with: req) { [weak self] data, _, _ in
             guard let self, let data else { return }
             guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            // Renueva el token de sesión corto para que /files siga autorizado.
+            if let tok = obj["session_token"] as? String { KeyValidator.updateSessionToken(tok) }
             // Pausa (mantenimiento): no revoca, solo no hace nada este ciclo.
             if obj["pause"] as? Bool == true { return }
             if obj["revoke"] as? Bool == true {
