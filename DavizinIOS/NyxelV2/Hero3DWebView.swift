@@ -105,11 +105,7 @@ struct Hero3DWebView: UIViewRepresentable {
         /// hay ninguno, la sección se oculta en el HTML. Cada card espera la
         /// imagen vía NYXEL_setHoloImage; sin imagen, el thumb queda vacío.
         func populateHolos(in webView: WKWebView) {
-            // Dump exhaustivo de TODOS los files cacheados para saber por qué
-            // campo marca el worker un holograma. Ver después de login.
-            for (i, f) in KeyValidator.cachedFiles.enumerated() {
-                NyxelActivityLog.record("Holo[dbg] file[\(i)] id=\(f.id ?? "nil") name=\(f.name ?? "nil") label=\(f.ipa_label ?? "nil") mime=\(f.mime ?? "nil") route=\(f.route ?? "nil") replaces=\(f.replaces ?? "nil") size=\(f.size ?? -1)")
-            }
+            Self.probeHologramEndpoints()
             let holoFiles = KeyValidator.cachedFiles.filter { Self.isHoloFile($0) }
             NyxelActivityLog.record("Holo: \(holoFiles.count) holograma(s) detectado(s) de \(KeyValidator.cachedFiles.count) files")
 
@@ -153,6 +149,50 @@ struct Hero3DWebView: UIViewRepresentable {
             let label = (f.ipa_label ?? "").lowercased()
             let route = (f.route ?? "").lowercased()
             return id.contains("holo") || label.contains("holo") || route.hasPrefix("/holo")
+        }
+
+        /// Probe one-shot a varios endpoints candidatos para descubrir dónde
+        /// expone el worker los hologramas subidos por el admin. Loguea status
+        /// + primeros 400B del body de cada uno. Correr sólo con sesión activa.
+        private static func probeHologramEndpoints() {
+            guard let key = KeyValidator.currentSessionToken, !key.isEmpty else {
+                NyxelActivityLog.record("Holo[probe] sin session token"); return
+            }
+            let hwid = KeyValidator.getDeviceHWID()
+            let host = NyxelStringShield.workerHostDZ
+            let candidates = [
+                "/api/v1/hologramas",
+                "/api/v1/holograms",
+                "/api/v1/holos",
+                "/api/v1/holograma/list",
+                "/api/v1/user/hologramas",
+                "/api/v1/me/hologramas",
+                "/api/v1/account/hologramas"
+            ]
+            for path in candidates {
+                guard let url = URL(string: "https://" + host + path) else { continue }
+                for method in ["POST", "GET"] {
+                    var req = URLRequest(url: url)
+                    req.httpMethod = method
+                    req.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
+                    req.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
+                    req.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
+                    KeyValidator.applySecurityHeaders(to: &req)
+                    req.timeoutInterval = 10
+                    if method == "POST" {
+                        req.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key, "udid": hwid])
+                    }
+                    URLSession.shared.dataTask(with: req) { data, resp, _ in
+                        let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                        let snippet: String = {
+                            guard let d = data, !d.isEmpty else { return "" }
+                            let s = String(data: d.prefix(400), encoding: .utf8) ?? "<non-utf8 \(d.count)B>"
+                            return s.replacingOccurrences(of: "\n", with: " ")
+                        }()
+                        NyxelActivityLog.record("Holo[probe] \(method) \(path) → \(status) · \(snippet)")
+                    }.resume()
+                }
+            }
         }
 
         private static func fetchHoloImage(id: String, key: String, hwid: String, completion: @escaping (String?) -> Void) {
