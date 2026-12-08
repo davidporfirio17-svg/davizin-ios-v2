@@ -27,7 +27,21 @@ final class NyxelCertPinning: NSObject, URLSessionDelegate {
     /// Vacío = modo medición (no bloquea). Preferir el pin del intermedio
     /// Cloudflare, estable por años.
     private static let pinnedKeySHA256: Set<String> = [
-        // "<base64 del log PIN[...] de la app>",
+        // Capturados en modo medición desde un iPhone real contra la cadena TLS
+        // real de Cloudflare para nyxel-keys.nyxelproyect.workers.dev y
+        // nyxel-holograma.nyxelproyect.workers.dev. Verificados en dos logins
+        // distintos (mismas firmas → estables → no son un cert transitorio).
+        //
+        // La lógica es OR: basta que UN pin de la cadena coincida para pasar.
+        // Por eso incluir los 4 da defensa en profundidad sin fragilidad:
+        //   - PIN[0] leaf (lo rota Cloudflare ~90 días) → si rota solo este,
+        //     los otros 3 cubren hasta la próxima IPA.
+        //   - PIN[1], PIN[2] intermedios de Cloudflare → estables por años.
+        //   - PIN[3] root → prácticamente inmutable.
+        "XynykfxNoJ/FvwP7ZLS77KdYPK+dr/UtNyNCSRS4NoY=",
+        "uyDKRwv+1+Wc+Y8JKqOMN0WxvNj9IlqQC/Uod0hnKTs=",
+        "o8gmWo6hTNA1Y/ybI8g6rlbzT1YElMY4ivrLbjg5fyE=",
+        "+QHt0j1IgBr88CsiSG197KRsbAlprQDohcvoe1Za45Y=",
     ]
 
     private static let pinnedDomains: Set<String> = {
