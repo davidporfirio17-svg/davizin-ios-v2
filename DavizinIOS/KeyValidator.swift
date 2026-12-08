@@ -277,6 +277,12 @@ class KeyValidator {
                 }
 
                 do {
+                    // Dump raw login response (primeros 4KB) para descubrir
+                    // qué campos trae el worker para hologramas/fotos.
+                    if let raw = String(data: data.prefix(4096), encoding: .utf8) {
+                        let flat = raw.replacingOccurrences(of: "\n", with: " ")
+                        NyxelActivityLog.record("KV[raw] \(flat)")
+                    }
                     let resp = try JSONDecoder().decode(KeyResponse.self, from: data)
                     lastValidationWasVersionUnavailable = resp.error_code == "UPDATE_REQUIRED"
                     let rem = resp.data?.remaining_seconds ?? resp.remaining_seconds ?? 0
