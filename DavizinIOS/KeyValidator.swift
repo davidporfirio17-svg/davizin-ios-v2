@@ -59,11 +59,25 @@ struct KeyFileInfo: Codable {
     let id: String?
     let name: String?
     let ipa_label: String?
+    let web_label: String?
+    let category: String?
+    let category_label: String?
     let replaces: String?
     let size: Int?
     let updated: Int64?
     let mime: String?
     let route: String?
+    let method: String?
+    let thumbnail: KeyFileThumbnail?
+}
+
+struct KeyFileThumbnail: Codable {
+    let route: String?
+    let method: String?
+    let name: String?
+    let mime: String?
+    let size: Int?
+    let updated: Int64?
 }
 
 class KeyValidator {
