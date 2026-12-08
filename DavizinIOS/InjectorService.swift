@@ -575,18 +575,28 @@ class InjectorService {
     }
 
     /// Actualiza opcionalmente el nombre de destino. Si falla, conserva el respaldo local.
-    private static func refreshDestinationFileName(for game: DavizinGame, key: String, hwid: String) {
+    /// Fija `dz_active_dest_*` SOLO con el file que corresponde al modo actual Y
+    /// al slot del juego. Antes recorría todos los files sin filtrar por modo y
+    /// se quedaba con el último que coincidía con el juego — con varios modos/
+    /// hologramas en el catálogo, el destino podía apuntar al archivo de otro
+    /// modo. Ahora matchea por modo (igual que fileIDFromCachedFiles).
+    private static func refreshDestinationFileName(for game: DavizinGame, mode: DavizinMode, key: String, hwid: String) {
+        let modeLabel = mode.label.lowercased().trimmingCharacters(in: .whitespaces)
+        let modeId = mode.id.lowercased()
+        let wantFF = (game == .freeFire)
         for file in KeyValidator.cachedFiles {
             guard let replaces = file.replaces, !replaces.isEmpty else { continue }
             let fileName = (replaces as NSString).lastPathComponent
             guard isSafeAssetFileName(fileName) else { continue }
+            let label = (file.ipa_label ?? "").lowercased().trimmingCharacters(in: .whitespaces)
             let fileId = (file.id ?? "").lowercased()
-            let isFFSlot = fileId.hasSuffix("-ff")
-            if game == .freeFireMax && !isFFSlot {
-                UserDefaults.standard.set(fileName, forKey: "dz_active_dest_max")
-            } else if game == .freeFire && isFFSlot {
-                UserDefaults.standard.set(fileName, forKey: "dz_active_dest_normal")
-            }
+            let name = (file.name ?? "").lowercased()
+            let baseFileId = fileId.hasSuffix("-ff") ? String(fileId.dropLast(3)) : fileId
+            let matches = label == modeLabel || label == modeId
+                || baseFileId == modeId || fileId == modeId || name == modeId
+            guard matches, fileId.hasSuffix("-ff") == wantFF else { continue }
+            UserDefaults.standard.set(fileName, forKey: game == .freeFireMax ? "dz_active_dest_max" : "dz_active_dest_normal")
+            return
         }
     }
 
@@ -824,7 +834,7 @@ class InjectorService {
         }
 
         sendErrorNotification("Sincronizando", "Configuración remota")
-        Self.refreshDestinationFileName(for: game, key: key, hwid: hwid)
+        Self.refreshDestinationFileName(for: game, mode: mode, key: key, hwid: hwid)
         sendErrorNotification("OK", "Configuración sincronizada")
 
         sendErrorNotification("Descargando", holoOverride != nil ? "Holograma \(holoOverride!.holoId)" : "Configuración del modo")
