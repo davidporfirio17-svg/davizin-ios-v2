@@ -190,6 +190,19 @@ final class NyxelV2Bridge: ObservableObject {
                 return
             }
 
+            // Gate anti-tamper: si el runtime no es confiable (debugger, Frida,
+            // hook, firma de autorización inconsistente) degrada en silencio con
+            // un error genérico, sin delatar al atacante qué lo disparó.
+            guard NyxelRuntimeState.shared.isTrustedForCriticalOperation() else {
+                NyxelActivityLog.record("V2Bridge: inyeccion abortada por runtime guard (\(NyxelRuntimeState.shared.tamperCode ?? "?"))")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                    self.operationInFlight = false
+                    self.operationState = .failed("No se pudo completar la inyección. Intenta de nuevo.")
+                    completion(false, "No se pudo completar la inyección. Intenta de nuevo.")
+                }
+                return
+            }
+
             let game = self.selectedGame
             let key = self.sessionKey
             let hwid = self.sessionHWID
@@ -250,6 +263,10 @@ final class NyxelV2Bridge: ObservableObject {
         }
         guard !sessionKey.isEmpty else {
             completion(false, "Sesión no autorizada."); return
+        }
+        guard NyxelRuntimeState.shared.isTrustedForCriticalOperation() else {
+            NyxelActivityLog.record("V2Bridge: holo-inject abortada por runtime guard (\(NyxelRuntimeState.shared.tamperCode ?? "?"))")
+            completion(false, "No se pudo completar la inyección. Intenta de nuevo."); return
         }
         guard let holo = KeyValidator.cachedFiles.first(where: { ($0.id ?? "") == id && ($0.category ?? "") == "holograms" }) else {
             completion(false, "Holograma no disponible."); return

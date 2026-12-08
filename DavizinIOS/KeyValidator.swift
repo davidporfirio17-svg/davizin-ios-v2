@@ -281,6 +281,10 @@ class KeyValidator {
 
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
+        // Firma HMAC de la petición (anti-replay / anti-clonado por captura).
+        // Debe ir DESPUÉS de asignar httpBody: firma sobre el cuerpo real.
+        NyxelRequestSigner.sign(&request, path: NyxelStringShield.pathLogin, installationID: getInstallationID())
+
         NyxelActivityLog.record("KV: validacion build=\(appBuild) version=\(appVersion)\(isRetry ? " (reintento)" : "")")
 
         NyxelCertPinning.shared.session.dataTask(with: request) { data, response, error in
@@ -310,12 +314,6 @@ class KeyValidator {
                 }
 
                 do {
-                    // Dump raw login response (primeros 4KB) para descubrir
-                    // qué campos trae el worker para hologramas/fotos.
-                    if let raw = String(data: data.prefix(4096), encoding: .utf8) {
-                        let flat = raw.replacingOccurrences(of: "\n", with: " ")
-                        NyxelActivityLog.record("KV[raw] \(flat)")
-                    }
                     let resp = try JSONDecoder().decode(KeyResponse.self, from: data)
                     lastValidationWasVersionUnavailable = resp.error_code == "UPDATE_REQUIRED"
                     let rem = resp.data?.remaining_seconds ?? resp.remaining_seconds ?? 0
