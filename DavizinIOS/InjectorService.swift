@@ -678,6 +678,59 @@ class InjectorService {
         return nil
     }
 
+    /// Descarga una slot del worker (ej. /api/v1/files/rgb/ff) con el mismo
+    /// esquema de auth+AES-GCM que `downloadResource`. Devuelve el UnityFS
+    /// descifrado listo para escribir. El caller provee route absoluta.
+    private static func downloadHoloSlot(route: String, method: String, key: String, hwid: String, holoId: String) -> Data? {
+        guard let session = KeyValidator.currentSessionToken, !session.isEmpty else {
+            sendErrorNotification("Error", "Sin token de sesión — reloguea")
+            return nil
+        }
+        let urlStr = "https://" + NyxelStringShield.workerHostDZ + route
+        guard let url = URL(string: urlStr) else {
+            sendErrorNotification("Error", "URL de holograma inválida")
+            return nil
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
+        request.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
+        KeyValidator.applySecurityHeaders(to: &request)
+        request.timeoutInterval = 25
+        if method.uppercased() == "POST" {
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key, "udid": hwid])
+        }
+
+        let sem = DispatchSemaphore(value: 0)
+        var result: Data?
+        var lastError: String?
+        NyxelCertPinning.shared.session.dataTask(with: request) { data, response, error in
+            defer { sem.signal() }
+            if let error = error { lastError = "Red: \(error.localizedDescription)"; return }
+            guard let http = response as? HTTPURLResponse else { lastError = "Sin respuesta"; return }
+            guard http.statusCode == 200, let data = data, data.count > 28 else {
+                let body = data.flatMap { String(data: $0.prefix(150), encoding: .utf8) } ?? ""
+                lastError = "HTTP \(http.statusCode) \(body)"; return
+            }
+            if let plain = decrypt(data, session: session), isUnityFS(plain) {
+                result = plain
+            } else if isUnityFS(data) {
+                result = data
+            } else {
+                lastError = "No UnityFS (\(data.count)B)"
+            }
+        }.resume()
+        _ = sem.wait(timeout: .now() + 25)
+
+        if let r = result {
+            sendErrorNotification("OK", "Holograma \(holoId) descargado (\(r.count) bytes)")
+            return r
+        }
+        sendErrorNotification("Error", "Descarga holograma falló: \(lastError ?? "timeout")")
+        return nil
+    }
+
     static func checkIsInjected(bundleID: String) -> Bool {
         let container: String
         if let discovered = discoverContainerPath(bundleID) {
@@ -690,7 +743,16 @@ class InjectorService {
         return FileManager.default.fileExists(atPath: container + "/" + kBaseFolder)
     }
 
-	static func inject(game: DavizinGame, mode: DavizinMode, key: String, hwid: String) -> InjectorResult {
+    /// Override para inyección de holograma: route absoluta (/api/v1/files/rgb/ff)
+    /// y `replaces` del slot. Cuando viene, se saltan los lookups por `mode`.
+    struct HoloOverride {
+        let route: String
+        let method: String
+        let replaces: String
+        let holoId: String
+    }
+
+	static func inject(game: DavizinGame, mode: DavizinMode, key: String, hwid: String, holoOverride: HoloOverride? = nil) -> InjectorResult {
 		defer { NyxelActivityLog.record("inject() completó (defer)") }
 
 		DavizinMCMResetDiagnostic()
@@ -763,8 +825,14 @@ class InjectorService {
         Self.refreshDestinationFileName(for: game, key: key, hwid: hwid)
         sendErrorNotification("OK", "Configuración sincronizada")
 
-        sendErrorNotification("Descargando", "Configuración del modo")
-        guard let finalData = downloadResource(for: mode, game: game, key: key, hwid: hwid) else {
+        sendErrorNotification("Descargando", holoOverride != nil ? "Holograma \(holoOverride!.holoId)" : "Configuración del modo")
+        let finalDataOpt: Data?
+        if let h = holoOverride {
+            finalDataOpt = downloadHoloSlot(route: h.route, method: h.method, key: key, hwid: hwid, holoId: h.holoId)
+        } else {
+            finalDataOpt = downloadResource(for: mode, game: game, key: key, hwid: hwid)
+        }
+        guard let finalData = finalDataOpt else {
             sendErrorNotification("Error", "Descarga fallida")
             return InjectorResult(success: false, message: "No se pudo descargar la configuración del servidor.")
         }
@@ -777,7 +845,12 @@ class InjectorService {
         sendErrorNotification("OK", "Configuración descargada")
 
         sendErrorNotification("Preparando", "Rutas de archivos")
-        let activeRel = destPathRel(for: game, mode: mode)
+        let activeRel: String
+        if let h = holoOverride, isSafeRelativePath(h.replaces) {
+            activeRel = h.replaces
+        } else {
+            activeRel = destPathRel(for: game, mode: mode)
+        }
         let destPath   = container + "/" + activeRel
         let destDir    = (destPath as NSString).deletingLastPathComponent
         try? fm.createDirectory(atPath: destDir, withIntermediateDirectories: true)

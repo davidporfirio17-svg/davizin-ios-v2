@@ -224,6 +224,62 @@ final class NyxelV2Bridge: ObservableObject {
         }
     }
 
+    /// Inyección de holograma: busca el file por id en el catálogo del login,
+    /// elige el slot del juego activo (ffmax/ff) y llama a InjectorService
+    /// con el `holoOverride`.
+    func injectHolo(id: String, completion: @escaping (Bool, String) -> Void) {
+        guard !operationInFlight else {
+            completion(false, "Ya hay una operación en curso."); return
+        }
+        guard !sessionKey.isEmpty else {
+            completion(false, "Sesión no autorizada."); return
+        }
+        guard let holo = KeyValidator.cachedFiles.first(where: { ($0.id ?? "") == id && ($0.category ?? "") == "holograms" }) else {
+            completion(false, "Holograma no disponible."); return
+        }
+        let game = selectedGame
+        let slot = game == .freeFireMax ? holo.slots?.ffmax : holo.slots?.ff
+        guard let slot,
+              let route = slot.route, !route.isEmpty,
+              let replaces = slot.replaces, !replaces.isEmpty else {
+            completion(false, "Holograma sin slot para \(game.rawValue)."); return
+        }
+        let method = (slot.method ?? "POST").uppercased()
+        operationInFlight = true
+        operationState = .injecting
+        let key = sessionKey
+        let hwid = sessionHWID
+        let override = InjectorService.HoloOverride(route: route, method: method, replaces: replaces, holoId: id)
+        // Modo placeholder: inject() lo ignora cuando trae holoOverride.
+        let placeholderMode = selectedMode ?? DavizinModeCatalog.enabledModes(for: game).first ?? DavizinMode(
+            id: "holo_\(id)", label: holo.ipa_label ?? id, enabled: true,
+            noticeTitle: "", noticeBody: "", noticeLevel: "", noticeEnabled: false,
+            accessTier: "basic", pathMax: nil, pathNormal: nil, oneTime: false, consumed: false,
+            enabledFreeFire: true, enabledFreeFireMax: true)
+        NyxelActivityLog.record("V2Bridge: holo-inject iniciada id=\(id) game=\(game.rawValue) slot.replaces=\(replaces)")
+        NyxelLogStore.shared.append(.info, "Holograma · \(id) · juego=\(game.rawValue)")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = InjectorService.inject(game: game, mode: placeholderMode, key: key, hwid: hwid, holoOverride: override)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.operationInFlight = false
+                if result.success {
+                    self.operationState = .succeeded(result.message)
+                    self.isInjected = true
+                    NyxelInjectCounter.shared.bump()
+                    NyxelCleanupFlow.markInjectionSucceeded(for: game)
+                    NyxelActivityLog.record("V2Bridge: holo-inject OK — \(id)")
+                    NyxelLogStore.shared.append(.info, "Holo OK · \(id)")
+                } else {
+                    self.operationState = .failed(result.message)
+                    NyxelActivityLog.record("V2Bridge: holo-inject falló — \(result.message)")
+                    NyxelLogStore.shared.append(.error, "Holo FAIL · \(result.message)")
+                }
+                completion(result.success, result.message)
+            }
+        }
+    }
+
     // MARK: - Clean / Uninject
 
     func clean(completion: @escaping (Bool, String) -> Void) {

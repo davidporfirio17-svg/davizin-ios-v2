@@ -69,11 +69,30 @@ struct KeyFileInfo: Codable {
     let route: String?
     let method: String?
     let thumbnail: KeyFileThumbnail?
+    let slots: KeyFileSlots?
 }
 
 struct KeyFileThumbnail: Codable {
     let route: String?
     let method: String?
+    let name: String?
+    let mime: String?
+    let size: Int?
+    let updated: Int64?
+}
+
+struct KeyFileSlots: Codable {
+    let ffmax: KeyFileSlot?
+    let ff: KeyFileSlot?
+}
+
+struct KeyFileSlot: Codable {
+    let game_env: String?
+    let game_label: String?
+    let visible: Bool?
+    let route: String?
+    let method: String?
+    let replaces: String?
     let name: String?
     let mime: String?
     let size: Int?

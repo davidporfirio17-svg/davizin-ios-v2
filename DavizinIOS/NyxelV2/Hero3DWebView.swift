@@ -208,7 +208,12 @@ struct Hero3DWebView: UIViewRepresentable {
 
             case "inject":
                 let modeId = (body["id"] as? String) ?? ""
-                handleInject(modeId: modeId)
+                let holoId = (body["holo"] as? String) ?? ""
+                if modeId.isEmpty, !holoId.isEmpty {
+                    handleHoloInject(holoId: holoId)
+                } else {
+                    handleInject(modeId: modeId)
+                }
 
             case "fetchAsset":
                 if let rid = body["requestID"] as? Int {
@@ -230,6 +235,13 @@ struct Hero3DWebView: UIViewRepresentable {
 
             default:
                 break
+            }
+        }
+
+        private func handleHoloInject(holoId: String) {
+            NyxelActivityLog.record("inject(holo): iniciando id=\(holoId)")
+            NyxelV2Bridge.shared.injectHolo(id: holoId) { [weak self] success, msg in
+                self?.sendResult(success: success, msg: msg)
             }
         }
 
