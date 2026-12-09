@@ -464,23 +464,25 @@ private struct NyxelHomeTopBar: View {
         let hours = (rem % 86400) / 3600
         let mins = (rem % 3600) / 60
         let text: String
-        if days > 0 { text = "\(days)d \(hours)h" }
+        if days >= 10 { text = "\(days)d" }
+        else if days > 0 { text = "\(days)d \(hours)h" }
         else if hours > 0 { text = "\(hours)h \(mins)m" }
         else { text = "\(mins)m" }
         let warn = rem < 24 * 3600
         let color: Color = rem < 3600 ? NyxelPalette.danger : (warn ? NyxelPalette.warning : NyxelPalette.success)
-        return HStack(spacing: 4) {
+        return HStack(spacing: 3) {
             Image(systemName: warn ? "clock.badge.exclamationmark.fill" : "clock.fill")
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(color)
             Text(text)
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                .tracking(0.6)
+                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                .tracking(0.4)
                 .foregroundStyle(Color.white.opacity(0.9))
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
         .background(Capsule().fill(color.opacity(0.14)))
         .overlay(Capsule().stroke(color.opacity(0.35), lineWidth: 0.6))
         .accessibilityLabel("Tiempo restante de la key: \(text)")
@@ -488,16 +490,18 @@ private struct NyxelHomeTopBar: View {
 
     private var statusPill: some View {
         let s = NyxelLicense.shared.status
-        return HStack(spacing: 4) {
-            Circle().fill(s.color).frame(width: 6, height: 6)
+        return HStack(spacing: 3) {
+            Circle().fill(s.color).frame(width: 5, height: 5)
                 .shadow(color: s.color.opacity(0.6), radius: 4)
             Text(s.label)
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                .tracking(0.6)
+                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                .tracking(0.4)
                 .foregroundStyle(Color.white.opacity(0.85))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
         .background(Capsule().fill(Color.white.opacity(0.06)))
         .overlay(Capsule().stroke(Color.white.opacity(0.15), lineWidth: 0.5))
     }
@@ -519,18 +523,20 @@ private struct NyxelHomeTopBar: View {
                 Label("Free Fire", systemImage: gameEnv == .ffNormal ? "checkmark" : "gamecontroller")
             }
         } label: {
-            HStack(spacing: 4) {
-                Circle().fill(NyxelPalette.success).frame(width: 5, height: 5)
+            HStack(spacing: 3) {
+                Circle().fill(NyxelPalette.success).frame(width: 4, height: 4)
                 Text(gameEnv.short)
-                    .font(.system(size: 10, weight: .heavy, design: .rounded))
-                    .tracking(0.6)
+                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+                    .tracking(0.4)
                     .foregroundStyle(Color.white.opacity(0.85))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(Color.white.opacity(0.55))
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
             .background(
                 Capsule().fill(Color.white.opacity(0.06))
             )
