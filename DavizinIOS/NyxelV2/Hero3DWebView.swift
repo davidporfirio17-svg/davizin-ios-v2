@@ -98,6 +98,93 @@ struct Hero3DWebView: UIViewRepresentable {
             webView.evaluateJavaScript("window.NYXEL_setModes && window.NYXEL_setModes(\(json));", completionHandler: nil)
         }
 
+        /// Lista de hologramas 100 % online: se derivan de los files del login
+        /// cuyo mime es image/* (los que el admin sube en "Hologramas"). Si no
+        /// hay ninguno, la sección se oculta en el HTML. Cada card espera la
+        /// imagen vía NYXEL_setHoloImage; sin imagen, el thumb queda vacío.
+        func populateHolos(in webView: WKWebView) {
+            let game = NyxelV2Bridge.shared.selectedGame
+            let isFFMax = game == .freeFireMax
+            let allHoloFiles = KeyValidator.cachedFiles.filter { Self.isHoloFile($0) }
+            let holoFiles = allHoloFiles.filter { f in
+                let id = f.id ?? ""
+                let isFFNormalEntry = id.hasSuffix("-ff")
+                return isFFMax ? !isFFNormalEntry : isFFNormalEntry
+            }
+            NyxelActivityLog.record("Holo: \(holoFiles.count) visible(s) en \(isFFMax ? "FF Max" : "FF normal") de \(allHoloFiles.count) hologramas totales (\(KeyValidator.cachedFiles.count) files)")
+
+            let payload: [[String: Any]] = holoFiles.map { f -> [String: Any] in
+                let id = f.id ?? ""
+                let name = f.ipa_label?.isEmpty == false ? f.ipa_label! : (f.name ?? id)
+                return ["id": id, "name": name]
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            webView.evaluateJavaScript("window.NYXEL_setHolos && window.NYXEL_setHolos(\(json));", completionHandler: nil)
+
+            // Descarga asíncrona de cada imagen y empuja dataURL al JS.
+            // Usamos el key REAL del bridge (no `currentSessionToken` que viene
+            // enmascarado como "NX-•••••XXXX" y el worker lo rechaza con 401).
+            let key = NyxelV2Bridge.shared.sessionKey
+            guard !key.isEmpty else {
+                NyxelActivityLog.record("Holo: sin session key para descargar imagen")
+                return
+            }
+            let hwid = KeyValidator.getDeviceHWID()
+            for f in holoFiles {
+                guard let fid = f.id, !fid.isEmpty,
+                      let thumbRoute = f.thumbnail?.route, !thumbRoute.isEmpty else {
+                    NyxelActivityLog.record("Holo[\(f.id ?? "?")] sin thumbnail.route — skip")
+                    continue
+                }
+                let method = (f.thumbnail?.method ?? "POST").uppercased()
+                Self.fetchHoloImage(id: fid, route: thumbRoute, method: method, key: key, hwid: hwid) { [weak self] dataUrl in
+                    guard let self, let dataUrl else { return }
+                    let safeId = fid.replacingOccurrences(of: "\\", with: "\\\\")
+                                    .replacingOccurrences(of: "'", with: "\\'")
+                    let safeData = dataUrl.replacingOccurrences(of: "\\", with: "\\\\")
+                                          .replacingOccurrences(of: "'", with: "\\'")
+                    let js = "window.NYXEL_setHoloImage && window.NYXEL_setHoloImage('\(safeId)','\(safeData)');"
+                    DispatchQueue.main.async { self.webView?.evaluateJavaScript(js, completionHandler: nil) }
+                }
+            }
+        }
+
+        /// El worker marca cada file con `category: "holograms"` cuando es
+        /// holograma, y `category: "files"` para los modos (pecho, cuello).
+        private static func isHoloFile(_ f: KeyFileInfo) -> Bool {
+            (f.category ?? "").lowercased() == "holograms"
+        }
+
+        private static func fetchHoloImage(id: String, route: String, method: String, key: String, hwid: String, completion: @escaping (String?) -> Void) {
+            let urlStr = "https://" + NyxelStringShield.workerHostDZ + route
+            guard let url = URL(string: urlStr) else { completion(nil); return }
+            var request = URLRequest(url: url)
+            request.httpMethod = method
+            request.setValue(NyxelStringShield.contentTypeJSON, forHTTPHeaderField: "Content-Type")
+            request.setValue(key, forHTTPHeaderField: NyxelStringShield.headerKey)
+            request.setValue(hwid, forHTTPHeaderField: NyxelStringShield.headerHWID)
+            KeyValidator.applySecurityHeaders(to: &request)
+            request.timeoutInterval = 15
+            if method == "POST" {
+                request.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key, "udid": hwid])
+            }
+            NyxelCertPinning.shared.session.dataTask(with: request) { data, resp, _ in
+                let http = resp as? HTTPURLResponse
+                let status = http?.statusCode ?? -1
+                let ct = http?.value(forHTTPHeaderField: "Content-Type") ?? ""
+                guard status == 200, let data, !data.isEmpty else {
+                    let body: String = data.flatMap { String(data: $0.prefix(200), encoding: .utf8) } ?? ""
+                    NyxelActivityLog.record("Holo[\(id)] \(method) \(route) → \(status) \(body)")
+                    completion(nil); return
+                }
+                let mime = ct.lowercased().hasPrefix("image/") ? ct : "image/png"
+                let dataUrl = "data:\(mime);base64,\(data.base64EncodedString())"
+                NyxelActivityLog.record("Holo[\(id)] imagen OK \(data.count)B mime=\(mime)")
+                completion(dataUrl)
+            }.resume()
+        }
+
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
             guard message.name == "nyxel",
