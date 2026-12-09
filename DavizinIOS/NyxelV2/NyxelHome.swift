@@ -385,6 +385,9 @@ private struct NyxelHomeTopBar: View {
                 HStack(spacing: 6) {
                     statusPill
                     envPill
+                    if bridge.remainingSeconds > 0 {
+                        timePill
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -453,6 +456,34 @@ private struct NyxelHomeTopBar: View {
             .accessibilityLabel("Opciones de NYXEL")
         }
         .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    private var timePill: some View {
+        let rem = bridge.remainingSeconds
+        let days = rem / 86400
+        let hours = (rem % 86400) / 3600
+        let mins = (rem % 3600) / 60
+        let text: String
+        if days > 0 { text = "\(days)d \(hours)h" }
+        else if hours > 0 { text = "\(hours)h \(mins)m" }
+        else { text = "\(mins)m" }
+        let warn = rem < 24 * 3600
+        let color: Color = rem < 3600 ? NyxelPalette.danger : (warn ? NyxelPalette.warning : NyxelPalette.success)
+        return HStack(spacing: 4) {
+            Image(systemName: warn ? "clock.badge.exclamationmark.fill" : "clock.fill")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(color)
+            Text(text)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .tracking(0.6)
+                .foregroundStyle(Color.white.opacity(0.9))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(color.opacity(0.14)))
+        .overlay(Capsule().stroke(color.opacity(0.35), lineWidth: 0.6))
+        .accessibilityLabel("Tiempo restante de la key: \(text)")
     }
 
     private var statusPill: some View {

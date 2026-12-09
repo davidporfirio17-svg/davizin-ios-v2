@@ -185,7 +185,7 @@ class KeyValidator {
         case "KEY_BLOCKED", "BLOCKED", "KEY_REVOKED", "REVOKED":
             return "Key bloqueada por un administrador."
         case "KEY_PAUSED", "PAUSED", "KEY_SUSPENDED", "SUSPENDED":
-            return "Key pausada temporalmente."
+            return "⏸️ Key pausada. Tu tiempo no corre mientras esté pausada — cuando se reanude continuará desde donde se quedó. Contacta a tu vendedor."
         case "KEY_NOT_FOUND", "NOT_FOUND":
             return "La key ingresada no existe."
         case "KEY_INVALID", "INVALID_KEY", "INVALID":
