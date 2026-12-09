@@ -81,12 +81,14 @@ struct Hero3DWebView: UIViewRepresentable {
             guard version != lastModesVersion else { return }
             lastModesVersion = version
             populateModes(in: webView)
+            populateHolos(in: webView)
         }
 
         // MARK: - WKNavigationDelegate
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             populateModes(in: webView)
+            populateHolos(in: webView)
         }
 
         func populateModes(in webView: WKWebView) {
