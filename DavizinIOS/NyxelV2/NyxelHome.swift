@@ -2010,17 +2010,7 @@ private struct NyxelPreflightSheet: View {
         "Verificando resultado…"
     ]
 
-    var allPassed: Bool { licenseOk && envOk && gameOk && !blockedByVersion }
-
-    private var versionMismatch: NyxelServerGameInfo.MismatchState {
-        NyxelServerGameInfo.mismatchState(for: bridge.selectedGame)
-    }
-
-    private var blockedByVersion: Bool {
-        guard NyxelServerGameInfo.blockOnMismatch else { return false }
-        if case .mismatch = versionMismatch { return true }
-        return false
-    }
+    var allPassed: Bool { licenseOk && envOk && gameOk }
 
     var body: some View {
         ZStack {
@@ -2042,10 +2032,6 @@ private struct NyxelPreflightSheet: View {
                     checkRow(title: "Licencia activa", subtitle: licenseDetail, isOk: licenseOk)
                     checkRow(title: "Entorno confirmado", subtitle: envDetail, isOk: envOk)
                     checkRow(title: "Juego listo", subtitle: gameDetail, isOk: gameOk)
-                }
-
-                if case let .mismatch(store, supported) = versionMismatch {
-                    versionMismatchBanner(store: store, supported: supported)
                 }
 
                 if isInjecting {
@@ -2090,7 +2076,7 @@ private struct NyxelPreflightSheet: View {
                         } else {
                             Image(systemName: "bolt.fill")
                         }
-                        Text(isInjecting ? "Inyectando..." : (blockedByVersion ? "Esperando parche del mod" : (allPassed ? "Inyectar ahora" : "Esperando checks...")))
+                        Text(isInjecting ? "Inyectando..." : (allPassed ? "Inyectar ahora" : "Esperando checks..."))
                     }
                     .font(.system(size: 15, weight: .heavy, design: .rounded))
                     .foregroundStyle((allPassed && !isInjecting) ? .white : Color.white.opacity(0.4))
@@ -2141,33 +2127,6 @@ private struct NyxelPreflightSheet: View {
                 }
             }
         }
-    }
-
-    @ViewBuilder
-    private func versionMismatchBanner(store: String, supported: String) -> some View {
-        let blocking = NyxelServerGameInfo.blockOnMismatch
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: blocking ? "exclamationmark.triangle.fill" : "exclamationmark.circle.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(blocking ? NyxelPalette.warning : NyxelPalette.accent)
-                Text(blocking ? "Garena actualizó el juego" : "Nueva versión del juego")
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
-                Spacer()
-            }
-            Text(blocking
-                 ? "Tu juego está en \(store) y el mod está hecho para \(supported). Espera a que saquemos parche — inyectar ahora puede crashear."
-                 : "Tu juego está en \(store), el mod está probado en \(supported). Puede funcionar, pero si crashea es por eso.")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.75))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(hex: 0x0B0B0D)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder((blocking ? NyxelPalette.warning : NyxelPalette.accent).opacity(0.55), lineWidth: 0.8))
     }
 
     private var injectProgressView: some View {

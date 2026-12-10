@@ -46,9 +46,9 @@ struct KeyGameInfo: Codable {
     let game_app_version: String?
     let status: String?
     let status_label: String?
-    let supported_ff: String?
-    let supported_ffmax: String?
-    let block_on_mismatch: Bool?
+    let latest_ff: String?
+    let latest_ffmax: String?
+    let latest_checked_at: Int64?
 }
 
 struct KeyAppInfo: Codable {
