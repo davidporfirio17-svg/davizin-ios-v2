@@ -20,6 +20,7 @@ struct NyxelHome: View {
     var onLogout: () -> Void = {}
 
     @State private var activeTab: HomeTab = .inicio
+    @ObservedObject private var theme = NyxelTheme.shared
 
     enum HomeTab: String, CaseIterable, Identifiable {
         case inicio, cuenta
@@ -263,6 +264,7 @@ private struct NyxelSettingsSheet: View {
     @Binding var antennaMode: Bool
     @Binding var hologramEnabled: Bool
     @Binding var aimbotEnabled: Bool
+    @ObservedObject private var theme = NyxelTheme.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -307,6 +309,17 @@ private struct NyxelSettingsSheet: View {
                             ? "Aimbot sin holograma (modo X)."
                             : "Prende o apaga solo el aimbot. Independiente del holograma.",
                         isOn: $aimbotEnabled
+                    )
+
+                    sectionLabel("APARIENCIA").padding(.top, 8)
+                    accentPicker
+                    toggleRow(
+                        title: "Fondo OLED puro",
+                        subtitle: "Quita el degradado y deja el fondo 100% negro. Ahorra batería en pantallas AMOLED y se ve más limpio.",
+                        isOn: Binding(
+                            get: { NyxelTheme.shared.oled },
+                            set: { NyxelTheme.shared.set(oled: $0) }
+                        )
                     )
 
                     sectionLabel("SOPORTE").padding(.top, 8)
@@ -410,6 +423,45 @@ private struct NyxelSettingsSheet: View {
         }
     }
 
+    private var accentPicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Color de acento")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+            Text("Cambia el color de las pastillas, iconos y botones brillantes.")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(0.5))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                ForEach(NyxelTheme.Accent.allCases) { a in
+                    let selected = NyxelTheme.shared.accent == a
+                    Button {
+                        HapticsService.light()
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                            NyxelTheme.shared.set(accent: a)
+                        }
+                    } label: {
+                        ZStack {
+                            Circle().fill(a.color).frame(width: 34, height: 34)
+                                .shadow(color: a.color.opacity(0.55), radius: selected ? 10 : 4)
+                            if selected {
+                                Circle().strokeBorder(Color.white, lineWidth: 2.4)
+                                    .frame(width: 40, height: 40)
+                            }
+                        }
+                        .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(a.label)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x0B0B0D)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+    }
+
     private func sectionLabel(_ s: String) -> some View {
         HStack {
             Text(s)
@@ -447,6 +499,58 @@ private struct NyxelSettingsSheet: View {
 
 // MARK: - Top bar
 // NYXEL (blanco) + EL cola cyan. Debajo: "iOS 26.5.2". Derecha: icono + ellipsis.
+
+private struct NyxelPulseModifier: ViewModifier {
+    @State private var on = false
+    var speed: Double = 1.6
+    var range: ClosedRange<Double> = 0.55...1.0
+    func body(content: Content) -> some View {
+        content
+            .opacity(on ? range.upperBound : range.lowerBound)
+            .onAppear {
+                withAnimation(.easeInOut(duration: speed).repeatForever(autoreverses: true)) {
+                    on = true
+                }
+            }
+    }
+}
+
+private struct StatusDotPulse: ViewModifier {
+    let active: Bool
+    @State private var phase = false
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(active && phase ? 1.25 : 1.0)
+            .opacity(active ? (phase ? 1.0 : 0.6) : 1.0)
+            .onAppear {
+                guard active else { return }
+                withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true)) {
+                    phase = true
+                }
+            }
+    }
+}
+
+private struct TimePulseModifier: ViewModifier {
+    let active: Bool
+    @State private var phase = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(active ? (phase ? 1.0 : 0.55) : 1.0)
+            .onAppear {
+                guard active else { return }
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
+                    phase = true
+                }
+            }
+    }
+}
+
+extension View {
+    func nyxelPulse(speed: Double = 1.6, range: ClosedRange<Double> = 0.55...1.0) -> some View {
+        modifier(NyxelPulseModifier(speed: speed, range: range))
+    }
+}
 
 private struct NyxelHomeTopBar: View {
     var onLogout: () -> Void
@@ -561,8 +665,9 @@ private struct NyxelHomeTopBar: View {
         else if days > 0 { text = "\(days)d \(hours)h" }
         else if hours > 0 { text = "\(hours)h \(mins)m" }
         else { text = "\(mins)m" }
+        let urgent = rem < 3600
         let warn = rem < 24 * 3600
-        let color: Color = rem < 3600 ? NyxelPalette.danger : (warn ? NyxelPalette.warning : NyxelPalette.success)
+        let color: Color = urgent ? NyxelPalette.danger : (warn ? NyxelPalette.warning : NyxelPalette.success)
         return HStack(spacing: 3) {
             Image(systemName: warn ? "clock.badge.exclamationmark.fill" : "clock.fill")
                 .font(.system(size: 8, weight: .bold))
@@ -578,14 +683,17 @@ private struct NyxelHomeTopBar: View {
         .padding(.vertical, 2)
         .background(Capsule().fill(color.opacity(0.14)))
         .overlay(Capsule().stroke(color.opacity(0.35), lineWidth: 0.6))
+        .modifier(TimePulseModifier(active: urgent))
         .accessibilityLabel("Tiempo restante de la key: \(text)")
     }
 
     private var statusPill: some View {
         let s = NyxelLicense.shared.status
+        let isActive = s.isActive
         return HStack(spacing: 3) {
             Circle().fill(s.color).frame(width: 5, height: 5)
                 .shadow(color: s.color.opacity(0.6), radius: 4)
+                .modifier(StatusDotPulse(active: isActive))
             Text(s.label)
                 .font(.system(size: 9, weight: .heavy, design: .rounded))
                 .tracking(0.4)
@@ -2001,20 +2109,23 @@ private struct NyxelPreflightSheet: View {
 }
 
 private struct NyxelHomeBlackGlassBackground: View {
+    @ObservedObject private var theme = NyxelTheme.shared
     var body: some View {
         ZStack {
             Color.black
-            LinearGradient(stops: [
-                .init(color: .black, location: 0),
-                .init(color: Color(hex: 0x16181C), location: 0.19),
-                .init(color: Color(hex: 0x363940), location: 0.205),
-                .init(color: Color(hex: 0x101114), location: 0.24),
-                .init(color: .black, location: 0.43),
-                .init(color: Color(hex: 0x0B0C0E), location: 0.76),
-                .init(color: Color(hex: 0x2C2F35), location: 0.79),
-                .init(color: .black, location: 0.90)
-            ], startPoint: .topTrailing, endPoint: .bottomLeading)
-            RadialGradient(colors: [Color.white.opacity(0.09), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+            if !theme.oled {
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: Color(hex: 0x16181C), location: 0.19),
+                    .init(color: Color(hex: 0x363940), location: 0.205),
+                    .init(color: Color(hex: 0x101114), location: 0.24),
+                    .init(color: .black, location: 0.43),
+                    .init(color: Color(hex: 0x0B0C0E), location: 0.76),
+                    .init(color: Color(hex: 0x2C2F35), location: 0.79),
+                    .init(color: .black, location: 0.90)
+                ], startPoint: .topTrailing, endPoint: .bottomLeading)
+                RadialGradient(colors: [Color.white.opacity(0.09), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

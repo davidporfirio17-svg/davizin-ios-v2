@@ -102,6 +102,10 @@ enum NyxelStatus {
         case .licenseExpired: return "EXPIRADA"
         }
     }
+    var isActive: Bool {
+        if case .licenseExpired = self { return false }
+        return true
+    }
 }
 
 // Licencia simulada: arranca al primer launch y vence a los 7 dias.

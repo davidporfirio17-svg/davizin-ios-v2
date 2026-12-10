@@ -12,12 +12,12 @@ enum NyxelPalette {
     static let surfaceHi  = Color(hex: 0x14141A)  // elevated card / modal
     static let surfaceTop = Color(hex: 0x1C1C24)  // highest z
 
-    // Acento — azul electrico (uso MUY esporadico; la paleta es monocromo)
-    static let accent     = Color(hex: 0x00D4FF)  // cyan brillante
-    static let accentHi   = Color(hex: 0x40E5FF)  // highlight
-    static let accentDeep = Color(hex: 0x0088CC)  // depth / shadow
+    // Acento — dinámico, controlado por NyxelTheme (cliente puede elegir paleta).
+    static var accent: Color     { NyxelTheme.shared.accent.color }
+    static var accentHi: Color   { NyxelTheme.shared.accent.hi }
+    static var accentDeep: Color { NyxelTheme.shared.accent.deep }
     static func accentSoft(_ opacity: Double = 0.12) -> Color {
-        Color(hex: 0x00D4FF).opacity(opacity)
+        NyxelTheme.shared.accent.color.opacity(opacity)
     }
 
     // Texto
