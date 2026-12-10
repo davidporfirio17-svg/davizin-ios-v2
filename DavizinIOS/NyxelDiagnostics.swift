@@ -77,6 +77,10 @@ enum NyxelActivityLog {
         UserDefaults.standard.removeObject(forKey: key)
     }
 
+    static func textDump(limit: Int = 100) -> String {
+        return Array(entries.prefix(limit)).joined(separator: "\n")
+    }
+
     private static func sanitized(_ value: String) -> String {
         let patterns = [
             #"(?i)(["']?(?:authorization|api[_ -]?key|session[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|secret|hwid|token|grappa[_ -]?(?:key|secret|token)|pairing[_ -]?(?:key|secret|token))["']?)\s*[:=]\s*("[^"]*"|'[^']*'|[^,;\s}\]]+)"#
@@ -115,5 +119,45 @@ enum NyxelInstalledGames {
     private static func canOpen(_ scheme: String) -> Bool {
         guard let url = URL(string: "\(scheme)://") else { return false }
         return UIApplication.shared.canOpenURL(url)
+    }
+}
+
+/// Empaqueta un reporte con contexto del dispositivo + últimos logs para soporte.
+enum NyxelDiagnosticsReport {
+    static func build() -> String {
+        let bridge = NyxelV2Bridge.shared
+        let device = UIDevice.current
+        let model = device.model
+        let ios = device.systemVersion
+        let appVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let hwid = KeyValidator.getDeviceHWID().prefix(16)
+        let logged = bridge.isLoggedIn ? "sí" : "no"
+        let game = bridge.selectedGame == .freeFireMax ? "FF Max" : "FF Normal"
+        let rem = bridge.remainingSeconds
+        let remText: String
+        if rem <= 0 { remText = "sin sesión" }
+        else {
+            let d = rem / 86400, h = (rem % 86400) / 3600
+            remText = d > 0 ? "\(d)d \(h)h" : "\(h)h"
+        }
+        var header = """
+        ============================================
+        NYXEL — REPORTE DE DIAGNÓSTICO
+        ============================================
+        App:          \(appVer) (build \(build))
+        iOS:          \(ios) · \(model)
+        HWID (parc.): \(hwid)…
+        Sesión:       \(logged)
+        Juego:        \(game)
+        Tiempo:       \(remText)
+        Fecha:        \(Date())
+        --------------------------------------------
+        ÚLTIMOS EVENTOS (más reciente primero)
+        --------------------------------------------
+        """
+        header += "\n" + NyxelActivityLog.textDump(limit: 80)
+        header += "\n\n[Fin del reporte]"
+        return header
     }
 }

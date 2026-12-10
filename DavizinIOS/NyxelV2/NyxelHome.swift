@@ -310,10 +310,54 @@ private struct NyxelSettingsSheet: View {
                         isOn: $aimbotEnabled
                     )
 
+                    sectionLabel("SOPORTE").padding(.top, 8)
+                    Button(action: { reportIssue() }) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(NyxelPalette.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Reportar problema")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Text("Empaqueta tus logs recientes + datos del dispositivo y los comparte (WhatsApp, Telegram, email…).")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.white.opacity(0.5))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer()
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.6))
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x0B0B0D)))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+
                     Spacer(minLength: 20)
                 }
                 .padding(.horizontal, 18)
             }
+        }
+    }
+
+    private func reportIssue() {
+        HapticsService.light()
+        let text = NyxelDiagnosticsReport.build()
+        let activity = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let root = scene.windows.first?.rootViewController {
+            var top = root
+            while let presented = top.presentedViewController { top = presented }
+            if let pop = activity.popoverPresentationController {
+                pop.sourceView = top.view
+                pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+                pop.permittedArrowDirections = []
+            }
+            top.present(activity, animated: true)
         }
     }
 
@@ -555,6 +599,7 @@ private struct NyxelHomeTopBar: View {
 private struct NyxelManualButtons: View {
     var onInyectarRequest: () -> Void = {}
     @State private var isActive: Bool = false
+    @State private var showCleanConfirm: Bool = false
     @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
 
     private var gameEnv: NyxelGameEnv {
@@ -583,8 +628,18 @@ private struct NyxelManualButtons: View {
             }
             actionPill(label: "LIMPIAR", icon: "trash.fill", primary: false, enabled: true) {
                 HapticsService.light()
+                showCleanConfirm = true
+            }
+        }
+        .padding(.vertical, 2)
+        .confirmationDialog(
+            "¿Limpiar todo?",
+            isPresented: $showCleanConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Sí, limpiar ahora", role: .destructive) {
                 SoundService.shared.playClick()
-                NyxelLogStore.shared.append(.info, "LIMPIAR · iniciando limpieza")
+                NyxelLogStore.shared.append(.info, "LIMPIAR · iniciando limpieza (confirmado)")
                 NyxelV2Bridge.shared.clean { success, message in
                     if success {
                         NyxelLogStore.shared.append(.info, "LIMPIAR · OK: \(message)")
@@ -596,8 +651,10 @@ private struct NyxelManualButtons: View {
                     }
                 }
             }
+            Button("Cancelar", role: .cancel) { }
+        } message: {
+            Text("Esto elimina archivos de modificación y desactiva la sesión actual. Úsalo si el juego crashea o antes de abrir sin mod.")
         }
-        .padding(.vertical, 2)
     }
 
     @ViewBuilder
