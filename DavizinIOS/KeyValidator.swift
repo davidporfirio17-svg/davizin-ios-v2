@@ -46,6 +46,9 @@ struct KeyGameInfo: Codable {
     let game_app_version: String?
     let status: String?
     let status_label: String?
+    let supported_ff: String?
+    let supported_ffmax: String?
+    let block_on_mismatch: Bool?
 }
 
 struct KeyAppInfo: Codable {
@@ -320,6 +323,9 @@ class KeyValidator {
                         }
                         if let modes = resp.data?.modes, !modes.isEmpty {
                             DavizinModeCatalog.save(modes)
+                        }
+                        if let g = resp.data?.game {
+                            NyxelServerGameInfo.save(g)
                         }
                         currentSessionToken = resp.data?.key_masked ?? key
                         NyxelRemoteConfigStore.recordAccepted()
