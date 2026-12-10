@@ -337,10 +337,60 @@ private struct NyxelSettingsSheet: View {
                     }
                     .buttonStyle(.plain)
 
+                    Button(action: { shareWatermarkedShot() }) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "camera.on.rectangle.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(NyxelPalette.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Compartir captura con marca")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Text("Toma una captura y le añade la marca NYXEL antes de compartirla.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.white.opacity(0.5))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer()
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.6))
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x0B0B0D)))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+
                     Spacer(minLength: 20)
                 }
                 .padding(.horizontal, 18)
             }
+        }
+    }
+
+    private func shareWatermarkedShot() {
+        HapticsService.light()
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else { return }
+        // Cierra la hoja de ajustes brevemente para capturar la Home detrás.
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let watermarked = NyxelWatermark.apply(to: img)
+            let activity = UIActivityViewController(activityItems: [watermarked], applicationActivities: nil)
+            var top: UIViewController = window.rootViewController ?? UIViewController()
+            while let p = top.presentedViewController { top = p }
+            if let pop = activity.popoverPresentationController {
+                pop.sourceView = top.view
+                pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+                pop.permittedArrowDirections = []
+            }
+            top.present(activity, animated: true)
         }
     }
 
@@ -1947,7 +1997,17 @@ private struct NyxelPreflightSheet: View {
     @State private var gameDetail = "Verificando..."
     @State private var isInjecting = false
     @State private var resultMessage: String?
+    @State private var injectProgress: Double = 0
+    @State private var injectStageIndex: Int = 0
+    @State private var injectTimer: Timer?
     @Environment(\.dismiss) private var dismiss
+
+    private let injectStages: [String] = [
+        "Autorizando sesión…",
+        "Preparando archivos de modo…",
+        "Inyectando en el juego…",
+        "Verificando resultado…"
+    ]
 
     var allPassed: Bool { licenseOk && envOk && gameOk }
 
@@ -1973,6 +2033,11 @@ private struct NyxelPreflightSheet: View {
                     checkRow(title: "Juego listo", subtitle: gameDetail, isOk: gameOk)
                 }
 
+                if isInjecting {
+                    injectProgressView
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
                 if let msg = resultMessage {
                     Text(msg)
                         .font(.system(size: 12, weight: .medium))
@@ -1985,9 +2050,11 @@ private struct NyxelPreflightSheet: View {
 
                 Button {
                     HapticsService.medium()
-                    isInjecting = true
+                    withAnimation(.easeOut(duration: 0.2)) { isInjecting = true }
+                    startInjectProgress()
                     NyxelLogStore.shared.append(.info, "INYECTAR · motor NX-v2 · check OK — iniciando")
                     bridge.inject { success, message in
+                        finishInjectProgress(success: success)
                         isInjecting = false
                         resultMessage = message
                         if success {
@@ -2058,6 +2125,67 @@ private struct NyxelPreflightSheet: View {
                     }
                 }
             }
+        }
+    }
+
+    private var injectProgressView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(NyxelPalette.accent)
+                Text(injectStages[min(injectStageIndex, injectStages.count - 1)])
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(Int(min(injectProgress, 1.0) * 100))%")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color.white.opacity(0.75))
+                    .monospacedDigit()
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.08))
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(LinearGradient(colors: [NyxelPalette.accent, NyxelPalette.success], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(2, geo.size.width * CGFloat(min(injectProgress, 1.0))))
+                        .animation(.easeOut(duration: 0.25), value: injectProgress)
+                }
+            }
+            .frame(height: 6)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(hex: 0x0B0B0D)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+    }
+
+    private func startInjectProgress() {
+        injectTimer?.invalidate()
+        injectProgress = 0
+        injectStageIndex = 0
+        // Camina hasta ~90% repartido en ~3.6s; el 10% final llega con la callback.
+        let tickInterval: TimeInterval = 0.08
+        let totalTicks: Double = 45 // ≈ 3.6s
+        var tick: Double = 0
+        injectTimer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { t in
+            tick += 1
+            let fraction = min(tick / totalTicks, 1.0)
+            let target = 0.90 * (1 - pow(1 - fraction, 2)) // ease-out
+            DispatchQueue.main.async {
+                injectProgress = target
+                let stage = min(Int(target / 0.225), injectStages.count - 1)
+                if stage != injectStageIndex { injectStageIndex = stage }
+            }
+            if fraction >= 1.0 { t.invalidate() }
+        }
+    }
+
+    private func finishInjectProgress(success: Bool) {
+        injectTimer?.invalidate()
+        injectTimer = nil
+        injectStageIndex = injectStages.count - 1
+        withAnimation(.easeOut(duration: 0.25)) {
+            injectProgress = success ? 1.0 : injectProgress
         }
     }
 
