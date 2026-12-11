@@ -958,13 +958,25 @@
     for(var i=0;i<HOLOS.length;i++){
       if(HOLOS[i].id===id){holo=HOLOS[i];break;}
     }
-    if(!holo||holo.none){
-      // Sin holo o SIN HOLO → ocultamos la mini preview para no distraer.
+    if(!holo){
+      // Nada seleccionado → mini oculto.
       mini.classList.remove('show');
       mini.classList.remove('none');
       img.classList.remove('show');
       img.removeAttribute('src');
       ph.textContent='◇';
+      return;
+    }
+    if(holo.none){
+      // SIN HOLO elegido a propósito → mostramos ventanita con marca clara
+      // "sin holo · solo modo" para que el cliente sepa que inyectará sin
+      // decoración, no que haya un error.
+      mini.classList.remove('show');
+      mini.classList.add('none');
+      mini.classList.add('show');
+      img.classList.remove('show');
+      img.removeAttribute('src');
+      ph.innerHTML='<div style="display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1"><span style="font-size:18px;font-weight:900">✕</span><span style="font-size:7px;font-weight:800;letter-spacing:.14em">SIN HOLO</span><span style="font-size:6px;opacity:.75;letter-spacing:.08em">solo modo</span></div>';
       return;
     }
     mini.classList.remove('none');
