@@ -800,19 +800,16 @@
     var section=document.querySelector('.holo-section');
     var countEl2=document.getElementById('holoCount');
     scroll.innerHTML='';
+    // El carrusel visible abajo se eliminó: todo es la mini-preview flotante
+    // (deslizar ahí cicla hologramas). Siempre escondemos la sección.
+    if(section)section.style.display='none';
+    scroll.hidden=true;
+    if(countEl2)countEl2.hidden=true;
     if(!HOLOS.length){
-      if(section)section.style.display='none';
-      scroll.hidden=true;
-      if(countEl2)countEl2.hidden=true;
       selectedHolo='';
       updateHoloMini('');
       return;
     }
-    if(section)section.style.display='';
-    // El carrusel y el contador arrancan con hidden en el HTML — los mostramos
-    // en cuanto hay al menos un holo (incluye el SIN HOLO default).
-    scroll.hidden=false;
-    if(countEl2)countEl2.hidden=false;
     HOLOS.forEach(function(h,i){
       var card=document.createElement('div');
       card.className='holo-card'+(h.none?' none':'')+(i===0?' sel':'');
