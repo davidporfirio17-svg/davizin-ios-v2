@@ -976,10 +976,18 @@
       ph.textContent='';
       img.onload=function(){img.classList.add('show');};
       img.src=src;
+      if(window._nyxelMiniTimer){clearTimeout(window._nyxelMiniTimer);window._nyxelMiniTimer=0;}
     } else {
       img.classList.remove('show');
       img.removeAttribute('src');
       ph.textContent='◇';
+      // Si en 5s no llegó la imagen, escondemos el mini para no dejar el ◇
+      // feo flotando. El carrusel sigue visible por si el cliente quiere tocar.
+      if(window._nyxelMiniTimer){clearTimeout(window._nyxelMiniTimer);}
+      window._nyxelMiniTimer=setTimeout(function(){
+        var curSrc=(window._nyxelHoloImgs&&window._nyxelHoloImgs[id])||'';
+        if(!curSrc){ mini.classList.remove('show'); }
+      },5000);
     }
   }
 
