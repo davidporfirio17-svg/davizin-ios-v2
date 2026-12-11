@@ -848,13 +848,12 @@
   // también cicla (izq = anterior, der = siguiente).
   function cycleHolo(dir){
     if(!HOLOS.length)return;
-    var reales=[];
-    for(var i=0;i<HOLOS.length;i++){if(!HOLOS[i].none)reales.push(HOLOS[i]);}
-    if(!reales.length)return;
+    // Ruleta infinita sobre TODOS los holos, incluyendo SIN HOLO.
+    // Orden: [SIN HOLO, holo1, holo2, …, holoN, SIN HOLO, …]
     var cur=-1;
-    for(var j=0;j<reales.length;j++){if(reales[j].id===selectedHolo){cur=j;break;}}
-    var next=((cur+dir)%reales.length+reales.length)%reales.length;
-    selectedHolo=reales[next].id;
+    for(var j=0;j<HOLOS.length;j++){if(HOLOS[j].id===selectedHolo){cur=j;break;}}
+    var next=((cur+dir)%HOLOS.length+HOLOS.length)%HOLOS.length;
+    selectedHolo=HOLOS[next].id;
     updateHoloMini(selectedHolo);
     nhaptic('light');
   }
