@@ -28,9 +28,11 @@ final class NyxelLogStore: ObservableObject {
 
     func append(_ level: Level, _ text: String) {
         let entry = Entry(date: Date(), level: level, text: text)
+        // Mirror también a NyxelActivityLog para que el reporte "Reportar
+        // problema" incluya TODO lo que ve el cliente en pantalla.
+        NyxelActivityLog.record("\(level.rawValue) · \(text)")
         DispatchQueue.main.async { [weak self] in
             self?.entries.append(entry)
-            // cap a 500
             if let count = self?.entries.count, count > 500 {
                 self?.entries.removeFirst(count - 500)
             }

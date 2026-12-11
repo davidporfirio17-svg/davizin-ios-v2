@@ -968,26 +968,19 @@
       return;
     }
     mini.classList.remove('none');
-    mini.classList.add('show');
-    // La URL puede venir directa de arr[i].image O vía NYXEL_setHoloImage
-    // como dataURL. Cache primero, luego la URL remota.
     var src=(window._nyxelHoloImgs&&window._nyxelHoloImgs[id])||holo.image||'';
     if(src){
+      mini.classList.add('show');
       ph.textContent='';
       img.onload=function(){img.classList.add('show');};
       img.src=src;
-      if(window._nyxelMiniTimer){clearTimeout(window._nyxelMiniTimer);window._nyxelMiniTimer=0;}
     } else {
+      // Sin imagen → escondemos el mini por completo. Cuando llegue vía
+      // NYXEL_setHoloImage se vuelve a llamar updateHoloMini y aparece.
+      mini.classList.remove('show');
       img.classList.remove('show');
       img.removeAttribute('src');
       ph.textContent='◇';
-      // Si en 5s no llegó la imagen, escondemos el mini para no dejar el ◇
-      // feo flotando. El carrusel sigue visible por si el cliente quiere tocar.
-      if(window._nyxelMiniTimer){clearTimeout(window._nyxelMiniTimer);}
-      window._nyxelMiniTimer=setTimeout(function(){
-        var curSrc=(window._nyxelHoloImgs&&window._nyxelHoloImgs[id])||'';
-        if(!curSrc){ mini.classList.remove('show'); }
-      },5000);
     }
   }
 

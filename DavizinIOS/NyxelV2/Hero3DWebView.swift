@@ -107,13 +107,21 @@ struct Hero3DWebView: UIViewRepresentable {
         func populateHolos(in webView: WKWebView) {
             let game = NyxelV2Bridge.shared.selectedGame
             let isFFMax = game == .freeFireMax
-            let allHoloFiles = KeyValidator.cachedFiles.filter { Self.isHoloFile($0) }
+            let cached = KeyValidator.cachedFiles
+            let allHoloFiles = cached.filter { Self.isHoloFile($0) }
+            NyxelLogStore.shared.append(.info, "Holo · entorno=\(isFFMax ? "FF Max" : "FF Normal") · cache=\(cached.count) files · hologramas=\(allHoloFiles.count)")
+            for f in allHoloFiles {
+                let id = f.id ?? "?"
+                let suf = id.hasSuffix("-ff") ? "-ff" : "(sin sufijo)"
+                let thumb = f.thumbnail?.route ?? "SIN ROUTE"
+                NyxelLogStore.shared.append(.info, "Holo · candidato id=\(id) suf=\(suf) thumb=\(thumb)")
+            }
             let holoFiles = allHoloFiles.filter { f in
                 let id = f.id ?? ""
                 let isFFNormalEntry = id.hasSuffix("-ff")
                 return isFFMax ? !isFFNormalEntry : isFFNormalEntry
             }
-            NyxelActivityLog.record("Holo: \(holoFiles.count) visible(s) en \(isFFMax ? "FF Max" : "FF normal") de \(allHoloFiles.count) hologramas totales (\(KeyValidator.cachedFiles.count) files)")
+            NyxelLogStore.shared.append(.info, "Holo · \(holoFiles.count) visible(s) tras filtro \(isFFMax ? "no-ff" : "-ff")")
 
             let payload: [[String: Any]] = holoFiles.map { f -> [String: Any] in
                 let id = f.id ?? ""
@@ -136,12 +144,18 @@ struct Hero3DWebView: UIViewRepresentable {
             for f in holoFiles {
                 guard let fid = f.id, !fid.isEmpty,
                       let thumbRoute = f.thumbnail?.route, !thumbRoute.isEmpty else {
-                    NyxelActivityLog.record("Holo[\(f.id ?? "?")] sin thumbnail.route — skip")
+                    NyxelLogStore.shared.append(.warn, "Holo[\(f.id ?? "?")] SIN thumbnail.route — skip")
                     continue
                 }
                 let method = (f.thumbnail?.method ?? "POST").uppercased()
+                NyxelLogStore.shared.append(.info, "Holo[\(fid)] descargando thumb \(method) \(thumbRoute)")
                 Self.fetchHoloImage(id: fid, route: thumbRoute, method: method, key: key, hwid: hwid) { [weak self] dataUrl in
-                    guard let self, let dataUrl else { return }
+                    guard let self else { return }
+                    guard let dataUrl else {
+                        NyxelLogStore.shared.append(.error, "Holo[\(fid)] thumb FAIL (sin dataURL)")
+                        return
+                    }
+                    NyxelLogStore.shared.append(.info, "Holo[\(fid)] thumb OK · empujando a WebView")
                     let safeId = fid.replacingOccurrences(of: "\\", with: "\\\\")
                                     .replacingOccurrences(of: "'", with: "\\'")
                     let safeData = dataUrl.replacingOccurrences(of: "\\", with: "\\\\")
@@ -177,12 +191,12 @@ struct Hero3DWebView: UIViewRepresentable {
                 let ct = http?.value(forHTTPHeaderField: "Content-Type") ?? ""
                 guard status == 200, let data, !data.isEmpty else {
                     let body: String = data.flatMap { String(data: $0.prefix(200), encoding: .utf8) } ?? ""
-                    NyxelActivityLog.record("Holo[\(id)] \(method) \(route) → \(status) \(body)")
+                    NyxelLogStore.shared.append(.error, "Holo[\(id)] HTTP \(status) \(method) \(route) body=\(body)")
                     completion(nil); return
                 }
                 let mime = ct.lowercased().hasPrefix("image/") ? ct : "image/png"
                 let dataUrl = "data:\(mime);base64,\(data.base64EncodedString())"
-                NyxelActivityLog.record("Holo[\(id)] imagen OK \(data.count)B mime=\(mime)")
+                NyxelLogStore.shared.append(.info, "Holo[\(id)] HTTP 200 · \(data.count)B · mime=\(mime)")
                 completion(dataUrl)
             }.resume()
         }
