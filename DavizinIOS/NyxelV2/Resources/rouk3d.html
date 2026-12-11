@@ -798,18 +798,21 @@
   function buildHolos(){
     var scroll=document.getElementById('holoScroll');
     var section=document.querySelector('.holo-section');
+    var countEl2=document.getElementById('holoCount');
     scroll.innerHTML='';
-    // Si la key no tiene acceso a NINGÚN holograma, escondemos toda la sección
-    // (header + carrusel). Antes se mostraba una tarjeta 'SIN ACCESO' con la
-    // X, lo cual confundía a clientes básicos. Ahora simplemente no existe
-    // para ellos.
     if(!HOLOS.length){
       if(section)section.style.display='none';
+      scroll.hidden=true;
+      if(countEl2)countEl2.hidden=true;
       selectedHolo='';
       updateHoloMini('');
       return;
     }
     if(section)section.style.display='';
+    // El carrusel y el contador arrancan con hidden en el HTML — los mostramos
+    // en cuanto hay al menos un holo (incluye el SIN HOLO default).
+    scroll.hidden=false;
+    if(countEl2)countEl2.hidden=false;
     HOLOS.forEach(function(h,i){
       var card=document.createElement('div');
       card.className='holo-card'+(h.none?' none':'')+(i===0?' sel':'');
@@ -836,17 +839,11 @@
     var avail=HOLOS.filter(function(h){return !h.none;}).length;
     var countEl=document.getElementById('holoCount');
     if(countEl)countEl.textContent=avail+' disponible'+(avail!==1?'s':'');
+    // Default: SIN HOLO (primera card). Así el cliente que no quiera
+    // decoración solo inyecta la parte base. Si desliza, elige holograma.
     selectedHolo='';
-    // Después de reconstruir, engancha el auto-select por scroll si aún no está.
     attachHoloScrollWatcher();
-    // Auto-seleccionar el PRIMER holograma real al cargar — la mini pegada
-    // al CUELLO sale ya visible con un holo activo.
-    var firstReal=-1;
-    for(var k=0;k<HOLOS.length;k++){if(!HOLOS[k].none){firstReal=k;break;}}
-    if(firstReal>=0){
-      selectedHolo=HOLOS[firstReal].id;
-      updateHoloMini(HOLOS[firstReal].id);
-    }
+    updateHoloMini('');
   }
   buildHolos();
 
