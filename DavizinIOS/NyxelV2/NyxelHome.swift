@@ -154,11 +154,11 @@ struct NyxelHome: View {
     @ViewBuilder
     private var settingsSheet: some View {
         if #available(iOS 16.4, *) {
-            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode, hologramEnabled: $hologramEnabled, aimbotEnabled: $aimbotEnabled)
+            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(.black)
         } else {
-            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode, hologramEnabled: $hologramEnabled, aimbotEnabled: $aimbotEnabled)
+            NyxelSettingsSheet(manualMode: $manualMode, antennaMode: $antennaMode)
         }
     }
 }
@@ -262,9 +262,6 @@ private struct NyxelEnvPromptSheet: View {
 private struct NyxelSettingsSheet: View {
     @Binding var manualMode: Bool
     @Binding var antennaMode: Bool
-    @Binding var hologramEnabled: Bool
-    @Binding var aimbotEnabled: Bool
-    @ObservedObject private var theme = NyxelTheme.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -297,169 +294,11 @@ private struct NyxelSettingsSheet: View {
                         isOn: $antennaMode
                     )
 
-                    sectionLabel("FUNCIONES").padding(.top, 8)
-                    toggleRow(
-                        title: "Holograma",
-                        subtitle: "Prende o apaga solo el holograma. Independiente del aimbot.",
-                        isOn: $hologramEnabled
-                    )
-                    toggleRow(
-                        title: "Aimbot",
-                        subtitle: aimbotEnabled && !hologramEnabled
-                            ? "Aimbot sin holograma (modo X)."
-                            : "Prende o apaga solo el aimbot. Independiente del holograma.",
-                        isOn: $aimbotEnabled
-                    )
-
-                    sectionLabel("APARIENCIA").padding(.top, 8)
-                    accentPicker
-                    toggleRow(
-                        title: "Fondo OLED puro",
-                        subtitle: "Quita el degradado y deja el fondo 100% negro. Ahorra batería en pantallas AMOLED y se ve más limpio.",
-                        isOn: Binding(
-                            get: { NyxelTheme.shared.oled },
-                            set: { NyxelTheme.shared.set(oled: $0) }
-                        )
-                    )
-
-                    sectionLabel("SOPORTE").padding(.top, 8)
-                    Button(action: { reportIssue() }) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "paperplane.fill")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(NyxelPalette.accent)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Reportar problema")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                Text("Empaqueta tus logs recientes + datos del dispositivo y los comparte (WhatsApp, Telegram, email…).")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.white.opacity(0.5))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            Spacer()
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.6))
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x0B0B0D)))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5))
-                    }
-                    .buttonStyle(.plain)
-
-                    Button(action: { shareWatermarkedShot() }) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "camera.on.rectangle.fill")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(NyxelPalette.accent)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Compartir captura con marca")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                Text("Toma una captura y le añade la marca NYXEL antes de compartirla.")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.white.opacity(0.5))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            Spacer()
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.6))
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x0B0B0D)))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5))
-                    }
-                    .buttonStyle(.plain)
-
                     Spacer(minLength: 20)
                 }
                 .padding(.horizontal, 18)
             }
         }
-    }
-
-    private func shareWatermarkedShot() {
-        HapticsService.light()
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else { return }
-        // Cierra la hoja de ajustes brevemente para capturar la Home detrás.
-        dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
-            let img = renderer.image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-            }
-            let watermarked = NyxelWatermark.apply(to: img)
-            let activity = UIActivityViewController(activityItems: [watermarked], applicationActivities: nil)
-            var top: UIViewController = window.rootViewController ?? UIViewController()
-            while let p = top.presentedViewController { top = p }
-            if let pop = activity.popoverPresentationController {
-                pop.sourceView = top.view
-                pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
-                pop.permittedArrowDirections = []
-            }
-            top.present(activity, animated: true)
-        }
-    }
-
-    private func reportIssue() {
-        HapticsService.light()
-        let text = NyxelDiagnosticsReport.build()
-        let activity = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let root = scene.windows.first?.rootViewController {
-            var top = root
-            while let presented = top.presentedViewController { top = presented }
-            if let pop = activity.popoverPresentationController {
-                pop.sourceView = top.view
-                pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
-                pop.permittedArrowDirections = []
-            }
-            top.present(activity, animated: true)
-        }
-    }
-
-    private var accentPicker: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Color de acento")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-            Text("Cambia el color de las pastillas, iconos y botones brillantes.")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.5))
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                ForEach(NyxelTheme.Accent.allCases) { a in
-                    let selected = NyxelTheme.shared.accent == a
-                    Button {
-                        HapticsService.light()
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
-                            NyxelTheme.shared.set(accent: a)
-                        }
-                    } label: {
-                        ZStack {
-                            Circle().fill(a.color).frame(width: 34, height: 34)
-                                .shadow(color: a.color.opacity(0.55), radius: selected ? 10 : 4)
-                            if selected {
-                                Circle().strokeBorder(Color.white, lineWidth: 2.4)
-                                    .frame(width: 40, height: 40)
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(a.label)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x0B0B0D)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5))
     }
 
     private func sectionLabel(_ s: String) -> some View {
