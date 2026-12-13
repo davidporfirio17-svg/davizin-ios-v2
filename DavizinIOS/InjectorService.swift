@@ -306,38 +306,65 @@ class InjectorService {
         let pairingRequired = requiresPairingTransportOnCurrentDevice()
         NyxelActivityLog.record("DIAG readFromContainer relPath=\(relPath) pairingRequired=\(pairingRequired)")
 
+        // iOS 27+: worse_query + lectura directa PRIMERO (como build 929 /
+        // 3106 que sí inyectan sin pairing). AirLift queda como último recurso
+        // sólo si hay pairing cargado. Antes el read exigía AirLift siempre y
+        // fallaba con "falta pairing requerido" aunque el swap por worse_query
+        // funcione en write; ahora read y write usan la misma ruta.
         if pairingRequired {
-            guard NixelAirLiftFileChannel.isAvailable else {
-                sendErrorNotification("DIAG", "AirLift no disponible (sin pairing)")
-                onFailure?("AirLift read omitido: falta pairing requerido")
-                return nil
+            let wqRoot = DavizinWorseQueryGrant(container)
+            let wqDir = DavizinWorseQueryGrant(parentDir)
+            let wqFile = DavizinWorseQueryGrant(fullPath)
+            let gRoot = wqRoot >= 0 ? Int64(-1) : DavizinGrantContainerAccess(container)
+            let gDir  = wqDir  >= 0 ? Int64(-1) : DavizinGrantContainerAccess(parentDir)
+            let gFile = wqFile >= 0 ? Int64(-1) : DavizinGrantContainerAccess(fullPath)
+            defer {
+                DavizinReleaseWorseQueryGrant(wqFile)
+                DavizinReleaseWorseQueryGrant(wqDir)
+                DavizinReleaseWorseQueryGrant(wqRoot)
+                DavizinReleaseContainerGrant(gFile)
+                DavizinReleaseContainerGrant(gDir)
+                DavizinReleaseContainerGrant(gRoot)
             }
-            sendErrorNotification("DIAG", "AirLift read iniciando: \((relPath as NSString).lastPathComponent)")
-            NyxelActivityLog.record("DIAG AirLift read iniciando (sin container pre-resuelto)")
-
-            let sem = DispatchSemaphore(value: 0)
-            var readResult: Result<Data, NixelAirLiftFileChannel.ChannelError>?
-            DispatchQueue.global(qos: .userInitiated).async {
-                readResult = NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID)
-                sem.signal()
-            }
-            guard sem.wait(timeout: .now() + 12) == .success else {
-                sendErrorNotification("DIAG", "AirLift read TIMEOUT 12s")
-                NyxelActivityLog.record("DIAG AirLift read TIMEOUT tras 12s")
-                onFailure?("AirLift read timeout")
-                return nil
-            }
-            switch readResult! {
-            case .success(let data):
-                sendErrorNotification("DIAG", "AirLift read OK \(data.count)b")
-                NyxelActivityLog.record("DIAG AirLift read OK bytes=\(data.count)")
+            let grantsSummary = "wq=\(wqRoot)/\(wqDir)/\(wqFile) bq=\(gRoot)/\(gDir)/\(gFile)"
+            NyxelActivityLog.record("DIAG iOS27+ read directo \(grantsSummary) exists=\(FileManager.default.fileExists(atPath: fullPath))")
+            do {
+                let data = try Data(contentsOf: URL(fileURLWithPath: fullPath))
+                NyxelActivityLog.record("DIAG iOS27+ read directo OK bytes=\(data.count)")
                 return data
-            case .failure(let error):
-                sendErrorNotification("DIAG", "AirLift read ERR: \(error.message)")
-                NyxelActivityLog.record("DIAG AirLift read falló: \(error.message)")
-                onFailure?(error.message)
-                return nil
+            } catch {
+                NyxelActivityLog.record("DIAG iOS27+ read directo falló (\(error.localizedDescription)); probando AirLift")
             }
+
+            // Fallback AirLift sólo si hay pairing.
+            if NixelAirLiftFileChannel.isAvailable {
+                sendErrorNotification("DIAG", "AirLift read iniciando (fallback)")
+                let sem = DispatchSemaphore(value: 0)
+                var readResult: Result<Data, NixelAirLiftFileChannel.ChannelError>?
+                DispatchQueue.global(qos: .userInitiated).async {
+                    readResult = NixelAirLiftFileChannel.read(relativePath: relPath, bundleID: bundleID)
+                    sem.signal()
+                }
+                guard sem.wait(timeout: .now() + 12) == .success else {
+                    NyxelActivityLog.record("DIAG AirLift read TIMEOUT tras 12s")
+                    onFailure?("AirLift read timeout")
+                    return nil
+                }
+                switch readResult! {
+                case .success(let data):
+                    NyxelActivityLog.record("DIAG AirLift read OK bytes=\(data.count)")
+                    return data
+                case .failure(let error):
+                    NyxelActivityLog.record("DIAG AirLift read falló: \(error.message)")
+                    onFailure?(error.message)
+                    return nil
+                }
+            }
+
+            // Sin AirLift y read directo falló: sigue adelante con destExiste=false
+            // para que el flujo de inyección pueda hacer swap limpio igual.
+            onFailure?("read directo falló y no hay AirLift; continuando sin original")
+            return nil
         }
 
         if NixelAirLiftFileChannel.isAvailable {
@@ -769,13 +796,12 @@ class InjectorService {
             UserDefaults.standard.set(restoreDigest(original), forKey: restoreDigestKey(for: game))
             originalWasMissing = false
             NyxelActivityLog.record("Respaldo de seguridad guardado (\(original.count) bytes)")
-        } else if requiresPairingTransportOnCurrentDevice() {
-            let destExists = fm.fileExists(atPath: destPath)
-            let detail = originalReadFailure ?? "sin detalle"
-            sendErrorNotification("Error", "Lectura original falló · \(detail) · destExiste=\(destExists)")
-            NyxelActivityLog.record("DIAG lectura original fallida — relPath=\(activeRel) container=\(container) destExiste=\(destExists) motivo=\(detail)")
-            return InjectorResult(success: false, message: "No se pudo leer el archivo original. Revisa la conexión y vuelve a intentar.")
         } else if !fm.fileExists(atPath: destPath) {
+            // Sin original en el juego y sin dest: es un slot vacío, se inyecta
+            // sin respaldo. Vale para iOS 27+ (build 929 hacía esto mismo cuando
+            // worse_query no devolvía datos).
+            let detail = originalReadFailure ?? "sin detalle"
+            NyxelActivityLog.record("DIAG sin original legible (motivo=\(detail)) y sin dest — inyectando fresco")
             originalWasMissing = true
         } else {
             sendErrorNotification("Error", "Original no legible")
