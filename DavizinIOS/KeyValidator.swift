@@ -207,6 +207,8 @@ class KeyValidator {
             return "Límite de dispositivos alcanzado para esta key."
         case "UPDATE_REQUIRED", "VERSION_UNAVAILABLE":
             return "Hay una nueva versión de Nyxel. Actualiza para seguir."
+        case "BUILD_DISABLED":
+            return "Esta versión de Nyxel fue desactivada por el administrador. Pide la nueva IPA a tu vendedor."
         case "RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS":
             return "Demasiados intentos. Espera un momento."
         case "MAINTENANCE", "SERVER_MAINTENANCE":
