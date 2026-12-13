@@ -415,7 +415,13 @@ class InjectorService {
         let modeLabel = mode.label.lowercased().trimmingCharacters(in: .whitespaces)
         let modeId = mode.id.lowercased()
         let wantFF = (game == .freeFire)
-        var fallback: String?
+        let wantAntenna = UserDefaults.standard.bool(forKey: "nyxel_v2_antenna_mode")
+
+        var exactAntenna: String?
+        var fallbackAntenna: String?
+        var exactFiles: String?
+        var fallbackFiles: String?
+
         for file in KeyValidator.cachedFiles {
             let label = (file.ipa_label ?? "").lowercased().trimmingCharacters(in: .whitespaces)
             let fileId = (file.id ?? "").lowercased()
@@ -425,10 +431,23 @@ class InjectorService {
                 || baseFileId == modeId || fileId == modeId || name == modeId
             guard matches, let fid = file.id, !fid.isEmpty else { continue }
             let isFF = fileId.hasSuffix("-ff")
-            if isFF == wantFF { return fid }        // match exacto del juego
-            if fallback == nil { fallback = fid }   // del otro juego, respaldo
+            let cat = (file.category ?? "").lowercased()
+            let isAntenna = (cat == "antenna")
+            if isAntenna {
+                if isFF == wantFF { if exactAntenna == nil { exactAntenna = fid } }
+                else { if fallbackAntenna == nil { fallbackAntenna = fid } }
+            } else if cat != "holograms" {
+                if isFF == wantFF { if exactFiles == nil { exactFiles = fid } }
+                else { if fallbackFiles == nil { fallbackFiles = fid } }
+            }
         }
-        return fallback
+        // Prioridad según toggle:
+        // - Antena ON: antena-exacto > files-exacto > antena-fallback > files-fallback
+        // - Antena OFF: files-exacto > files-fallback (nunca inyecta antena sin querer)
+        if wantAntenna {
+            return exactAntenna ?? exactFiles ?? fallbackAntenna ?? fallbackFiles
+        }
+        return exactFiles ?? fallbackFiles
     }
 
     /// Genera las variantes de file ID a intentar para la descarga, EN ORDEN.
