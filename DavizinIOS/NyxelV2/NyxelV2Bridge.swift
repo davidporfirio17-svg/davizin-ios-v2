@@ -237,13 +237,20 @@ final class NyxelV2Bridge: ObservableObject {
                     // inyectar — si no, destPathRel cae al slot default y
                     // sobrescribe el archivo del modo (bug visto en 1071).
                     // El id puede venir con/sin sufijo "-ff"; probamos ambos.
+                    // El worker emite dos entradas virtuales por holo:
+                    //   id="<base>-ff"   -> slot FF normal (replaces = shader FF)
+                    //   id="<base>"      -> slot FF MAX    (replaces = shader FF MAX)
+                    // Cada una sin campo `slots`. Buscamos ambas por separado
+                    // para no mezclar las rutas entre FF y FF MAX.
                     let holoBaseId = holoId.hasSuffix("-ff") ? String(holoId.dropLast(3)) : holoId
-                    let holoFile = KeyValidator.cachedFiles.first { f in
-                        guard let fid = f.id else { return false }
-                        return fid == holoId || fid == holoBaseId
+                    let ffEntry = KeyValidator.cachedFiles.first { f in
+                        f.id == (holoBaseId + "-ff")
                     }
-                    let slotFF = holoFile?.slots?.ff?.replaces ?? holoFile?.replaces
-                    let slotMax = holoFile?.slots?.ffmax?.replaces ?? holoFile?.replaces
+                    let maxEntry = KeyValidator.cachedFiles.first { f in
+                        f.id == holoBaseId
+                    }
+                    let slotFF = ffEntry?.slots?.ff?.replaces ?? ffEntry?.replaces
+                    let slotMax = maxEntry?.slots?.ffmax?.replaces ?? maxEntry?.replaces
                     let holoMode = DavizinMode(
                         id: holoBaseId,
                         label: "Holograma \(holoBaseId)",
