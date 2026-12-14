@@ -47,7 +47,7 @@ struct NyxelHome: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
-                    NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true }, onShortcuts: { showShortcuts = true })
+                    NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true }, onShortcuts: { showShortcuts = true }, onRefresh: { bridge.refreshSession() })
                     switch activeTab {
                     case .inicio:
                         NyxelHomeHeroCard()
@@ -394,6 +394,7 @@ extension View {
 private struct NyxelHomeTopBar: View {
     var onLogout: () -> Void
     var onSettings: () -> Void = {}
+    var onRefresh: () -> Void = {}
     var onShortcuts: () -> Void = {}
     @ObservedObject private var bridge = NyxelV2Bridge.shared
     @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
@@ -468,11 +469,10 @@ private struct NyxelHomeTopBar: View {
 
             // Menu (ellipsis)
             Menu {
-                Button {} label: {
+                Button {
+                    onRefresh()
+                } label: {
                     Label("Actualizar datos", systemImage: "arrow.clockwise")
-                }
-                Button {} label: {
-                    Label("Cambiar Player ID", systemImage: "person.crop.circle")
                 }
                 Divider()
                 Button(role: .destructive) {

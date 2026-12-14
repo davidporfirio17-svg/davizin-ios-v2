@@ -975,10 +975,8 @@ class InjectorService {
         }
 
         if UserDefaults.standard.bool(forKey: originalMissingKey(for: game)) {
-            if requiresPairingTransportOnCurrentDevice() {
-                return InjectorResult(success: false,
-                    message: "No se encontró el respaldo original. Reinstala el juego para restaurar los archivos.")
-            }
+            // iOS 27+: NO exigimos pairing. Usamos DavizinGrantContainerAccess
+            // igual que inject/read para borrar el archivo que se agregó.
             let parentPath = (destPath as NSString).deletingLastPathComponent
             let rootGrant = DavizinGrantContainerAccess(container)
             let parentGrant = DavizinGrantContainerAccess(parentPath)

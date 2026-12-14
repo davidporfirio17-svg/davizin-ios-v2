@@ -92,9 +92,16 @@ final class SoundService {
     }
 
     /// Voz de confirmación que se reproduce cuando la inyección termina correctamente.
+    private func activateSessionForPlayback() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true, options: [])
+    }
+
     func playActivationVoice() {
         guard isEnabled, activationVoiceEnabled,
               let url = Bundle.main.url(forResource: "opcion_activada", withExtension: "mp3") else { return }
+        activateSessionForPlayback()
         do {
             activationPlayer?.stop()
             activationPlayer = try AVAudioPlayer(contentsOf: url)
@@ -109,6 +116,7 @@ final class SoundService {
     func playDeactivationVoice() {
         guard isEnabled, activationVoiceEnabled,
               let url = Bundle.main.url(forResource: "opcion_desactivada", withExtension: "m4a") else { return }
+        activateSessionForPlayback()
         do {
             deactivationPlayer?.stop()
             deactivationPlayer = try AVAudioPlayer(contentsOf: url)
