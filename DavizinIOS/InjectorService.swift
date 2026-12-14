@@ -240,43 +240,52 @@ class InjectorService {
             patch: deviceVersion.patch,
             build: NyxelSupportPolicy.currentBuild
         )
-        NyxelActivityLog.record("DIAG writeToContainer relPath=\(relPath) pairingRequired=\(pairingRequired) bytes=\(data.count)")
-        if pairingRequired {
-            guard NixelAirLiftFileChannel.isAvailable else {
-                return ContainerWriteError(
-                    airliftNote: "iOS 27 requiere un registro de pairing y túnel AirLift activos",
-                    directError: NSError(domain: "Davizin", code: -27, userInfo: [
-                        NSLocalizedDescriptionKey: "No hay un canal AirLift disponible para iOS 27."
-                    ])
-                )
-            }
-            NyxelActivityLog.record("DIAG AirLift write iniciando")
-            switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
-            case .success:
-                NyxelActivityLog.record("DIAG AirLift write OK")
-                return nil
-            case .failure(let error):
-                NyxelActivityLog.record("DIAG AirLift write falló (\(relPath)): \(error.message)")
-                return ContainerWriteError(airliftNote: "AirLift falló: \(error.message)", directError: error)
-            }
-        }
+        NyxelActivityLog.record("DIAG writeToContainer relPath=\(relPath) pairingRequired=\(pairingRequired) airLiftAvailable=\(NixelAirLiftFileChannel.isAvailable) bytes=\(data.count)")
 
-        let handleRoot = DavizinGrantContainerAccess(container)
-        let handleDir = DavizinGrantContainerAccess(parentDir)
-        let handleFile = DavizinGrantContainerAccess(fullPath)
+        // iOS 27+: worse_query + bad_query grants + escritura directa (Nixel
+        // External v1 / build 0321b38). SIN VPN, SIN pairing. AirLift queda
+        // como último recurso y sólo si hay pairing cargado.
+        let wqRoot = DavizinWorseQueryGrant(container)
+        let wqDir = DavizinWorseQueryGrant(parentDir)
+        let wqFile = DavizinWorseQueryGrant(fullPath)
+        let handleRoot = wqRoot >= 0 ? Int64(-1) : DavizinGrantContainerAccess(container)
+        let handleDir  = wqDir  >= 0 ? Int64(-1) : DavizinGrantContainerAccess(parentDir)
+        let handleFile = wqFile >= 0 ? Int64(-1) : DavizinGrantContainerAccess(fullPath)
         defer {
+            DavizinReleaseWorseQueryGrant(wqFile)
+            DavizinReleaseWorseQueryGrant(wqDir)
+            DavizinReleaseWorseQueryGrant(wqRoot)
             DavizinReleaseContainerGrant(handleFile)
             DavizinReleaseContainerGrant(handleDir)
             DavizinReleaseContainerGrant(handleRoot)
         }
 
+        let anyGrant = wqRoot >= 0 || wqDir >= 0 || wqFile >= 0
+            || handleRoot >= 0 || handleDir >= 0 || handleFile >= 0
+
+        if pairingRequired && anyGrant {
+            NyxelActivityLog.record("DIAG iOS27+ write directo wq=[\(wqRoot),\(wqDir),\(wqFile)] bq=[\(handleRoot),\(handleDir),\(handleFile)]")
+            try? FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
+            let url = URL(fileURLWithPath: fullPath)
+            do {
+                try data.write(to: url, options: [])
+                let verified = (try? Data(contentsOf: url))?.count == data.count
+                NyxelActivityLog.record("DIAG iOS27+ write \(verified ? "VERIFIED OK" : "UNVERIFIED") bytes=\(data.count)")
+                if verified { return nil }
+            } catch {
+                NyxelActivityLog.record("DIAG iOS27+ write directo falló: \(error.localizedDescription)")
+            }
+        }
+
         var airliftNote = "AirLift: sin registro de pairing guardado"
         if NixelAirLiftFileChannel.isAvailable {
             switch NixelAirLiftFileChannel.write(data, toRelativePath: relPath, bundleID: bundleID) {
-            case .success: return nil
+            case .success:
+                NyxelActivityLog.record("DIAG AirLift write OK (fallback)")
+                return nil
             case .failure(let error):
                 airliftNote = "AirLift falló: \(error.message)"
-                NyxelActivityLog.record("AirLift write falló (\(relPath)): \(error.message); usando método directo")
+                NyxelActivityLog.record("AirLift write falló (\(relPath)): \(error.message); probando escritura directa")
             }
         }
 
