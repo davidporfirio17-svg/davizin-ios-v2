@@ -227,9 +227,17 @@ struct Hero3DWebView: UIViewRepresentable {
                     NyxelActivityLog.record("WebView: modo seleccionado → \(mode.id)")
                 }
 
+            case "selectHolo":
+                let holoId = (body["id"] as? String) ?? ""
+                NyxelV2Bridge.shared.selectedHoloId = holoId
+                NyxelActivityLog.record("WebView: holo seleccionado → '\(holoId)'")
+
             case "inject":
                 let modeId = (body["id"] as? String) ?? ""
                 let holoId = (body["holo"] as? String) ?? ""
+                // El visor mete el holo en cada payload. Lo guardamos en el
+                // bridge para que el botón de Preflight también lo encadene.
+                NyxelV2Bridge.shared.selectedHoloId = holoId
                 handleInject(modeId: modeId, holoId: holoId)
 
             case "fetchAsset":

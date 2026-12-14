@@ -854,6 +854,7 @@
     for(var j=0;j<HOLOS.length;j++){if(HOLOS[j].id===selectedHolo){cur=j;break;}}
     var next=((cur+dir)%HOLOS.length+HOLOS.length)%HOLOS.length;
     selectedHolo=HOLOS[next].id;
+    try{var _br2=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.nyxel;if(_br2)_br2.postMessage({t:'selectHolo',id:selectedHolo||''});}catch(e){}
     updateHoloMini(selectedHolo);
     nhaptic('light');
   }
@@ -928,6 +929,8 @@
 
   function selectHolo(el,id){
     selectedHolo=id;
+    // Avisamos a Swift para que Preflight/manual también lo encadenen.
+    try{var _br=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.nyxel;if(_br)_br.postMessage({t:'selectHolo',id:id||''});}catch(e){}
     document.querySelectorAll('.holo-card').forEach(function(c){c.classList.toggle('sel',c===el);});
     nhaptic('light');
     if(id && selectedIdx<0){
