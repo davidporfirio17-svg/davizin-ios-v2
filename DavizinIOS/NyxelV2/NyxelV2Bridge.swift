@@ -255,8 +255,30 @@ final class NyxelV2Bridge: ObservableObject {
                         "Holo · inyectando \(holoBaseId) → ff='\(slotFF ?? "nil")' ffmax='\(slotMax ?? "nil")'")
                     NyxelActivityLog.record("V2Bridge: encadenando holo=\(holoBaseId) ff=\(slotFF ?? "nil") ffmax=\(slotMax ?? "nil")")
 
+                    // Snapshot del estado del MODO en UserDefaults — el inject
+                    // del holo escribe en sus propias UserDefaults keys per-game
+                    // (activePathKey, originalMissingKey, restoreCompletedKey,
+                    // restoreDigestKey) y las sobrescribe. Si no restauramos,
+                    // LIMPIAR busca el respaldo del holo en vez del modo y falla
+                    // con 'No se encontró el respaldo original'.
+                    let activePK = (game == .freeFireMax ? "dz_active_path_max" : "dz_active_path_normal")
+                    let origMissPK = (game == .freeFireMax ? "dz_original_missing_max" : "dz_original_missing_normal")
+                    let restCompletedPK = (game == .freeFireMax ? "dz_restore_completed_max" : "dz_restore_completed_normal")
+                    let restDigestPK = (game == .freeFireMax ? "dz_restore_digest_max" : "dz_restore_digest_normal")
+                    let ud = UserDefaults.standard
+                    let saved_activePath = ud.string(forKey: activePK)
+                    let saved_origMiss = ud.bool(forKey: origMissPK)
+                    let saved_restCompleted = ud.bool(forKey: restCompletedPK)
+                    let saved_restDigest = ud.string(forKey: restDigestPK)
+
                     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                         let holoResult = InjectorService.inject(game: game, mode: holoMode, key: key, hwid: hwid)
+                        // Restauramos el estado del modo para que LIMPIAR siga
+                        // el track del modo (pecho/cuello/…), no del holo.
+                        if let v = saved_activePath { ud.set(v, forKey: activePK) } else { ud.removeObject(forKey: activePK) }
+                        ud.set(saved_origMiss, forKey: origMissPK)
+                        ud.set(saved_restCompleted, forKey: restCompletedPK)
+                        if let v = saved_restDigest { ud.set(v, forKey: restDigestPK) } else { ud.removeObject(forKey: restDigestPK) }
                         DispatchQueue.main.async {
                             guard let self else { return }
                             self.operationInFlight = false
