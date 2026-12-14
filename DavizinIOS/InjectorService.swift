@@ -264,11 +264,15 @@ class InjectorService {
             let url = URL(fileURLWithPath: fullPath)
             do {
                 try data.write(to: url, options: [])
-                let verified = (try? Data(contentsOf: url))?.count == data.count
-                NyxelActivityLog.record("DIAG iOS27+ write \(verified ? "VERIFIED OK" : "UNVERIFIED") bytes=\(data.count)")
+                let readBack = (try? Data(contentsOf: url))?.count ?? -1
+                let verified = readBack == data.count
+                NyxelActivityLog.record("DIAG iOS27+ write \(verified ? "VERIFIED OK" : "UNVERIFIED") bytes=\(data.count) readBack=\(readBack)")
+                NyxelLogStore.shared.append(verified ? .info : .warn,
+                    "Write directo \(verified ? "VERIFIED" : "UNVERIFIED") · esperados=\(data.count) leídos=\(readBack) · \(relPath)")
                 if verified { return nil }
             } catch {
                 NyxelActivityLog.record("DIAG iOS27+ write directo falló: \(error.localizedDescription)")
+                NyxelLogStore.shared.append(.warn, "Write directo falló: \(error.localizedDescription)")
             }
         }
 
@@ -820,16 +824,6 @@ class InjectorService {
         }
 
         try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destPath)
-
-        // Verificación visible en UI: leemos el archivo recién escrito y
-        // comparamos tamaño. Si no coincide, el write entró en un espejo del
-        // sandbox y el juego no lo verá — lo surfaceamos como WARN.
-        let onDiskSize = (try? Data(contentsOf: URL(fileURLWithPath: destPath)))?.count ?? -1
-        if onDiskSize == finalData.count {
-            NyxelLogStore.shared.append(.info, "Write [\(mode.id)] OK · \(onDiskSize)B en \(activeRel)")
-        } else {
-            NyxelLogStore.shared.append(.warn, "Write [\(mode.id)] tamaño distinto · esperados=\(finalData.count) leídos=\(onDiskSize) en \(activeRel)")
-        }
 
         NyxelCleanupFlow.markInjectionSucceeded(for: game)
         NyxelActivityLog.record("Configuración aplicada correctamente")
