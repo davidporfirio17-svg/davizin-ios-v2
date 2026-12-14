@@ -232,11 +232,28 @@ final class NyxelV2Bridge: ObservableObject {
                         return
                     }
 
-                    let holoMode = DavizinMode(id: holoId,
-                                               label: "Holograma \(holoId)",
-                                               enabled: true)
-                    NyxelLogStore.shared.append(.info, "Holo · inyectando \(holoId)")
-                    NyxelActivityLog.record("V2Bridge: encadenando holo=\(holoId)")
+                    // Buscamos el file del holo en el catálogo del server para
+                    // que el DavizinMode sintético tenga la ruta real donde
+                    // inyectar — si no, destPathRel cae al slot default y
+                    // sobrescribe el archivo del modo (bug visto en 1071).
+                    // El id puede venir con/sin sufijo "-ff"; probamos ambos.
+                    let holoBaseId = holoId.hasSuffix("-ff") ? String(holoId.dropLast(3)) : holoId
+                    let holoFile = KeyValidator.cachedFiles.first { f in
+                        guard let fid = f.id else { return false }
+                        return fid == holoId || fid == holoBaseId
+                    }
+                    let slotFF = holoFile?.slots?.ff?.replaces ?? holoFile?.replaces
+                    let slotMax = holoFile?.slots?.ffmax?.replaces ?? holoFile?.replaces
+                    let holoMode = DavizinMode(
+                        id: holoBaseId,
+                        label: "Holograma \(holoBaseId)",
+                        enabled: true,
+                        pathMax: slotMax,
+                        pathNormal: slotFF
+                    )
+                    NyxelLogStore.shared.append(.info,
+                        "Holo · inyectando \(holoBaseId) → ff='\(slotFF ?? "nil")' ffmax='\(slotMax ?? "nil")'")
+                    NyxelActivityLog.record("V2Bridge: encadenando holo=\(holoBaseId) ff=\(slotFF ?? "nil") ffmax=\(slotMax ?? "nil")")
 
                     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                         let holoResult = InjectorService.inject(game: game, mode: holoMode, key: key, hwid: hwid)
