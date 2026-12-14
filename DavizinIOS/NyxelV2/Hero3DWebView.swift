@@ -258,6 +258,12 @@ struct Hero3DWebView: UIViewRepresentable {
         private func handleInject(modeId: String, holoId: String = "") {
             let bridge = NyxelV2Bridge.shared
 
+            // Log visible para que en Cuenta se pueda confirmar qué recibió
+            // Swift desde el WebView: así si holoId queda vacío sabemos que la
+            // ruleta del visor quedó en SIN HOLO al momento de inyectar.
+            NyxelLogStore.shared.append(.info,
+                "WebView → inject payload · modo='\(modeId)' · holo='\(holoId)'")
+
             // Si el usuario eligió un modo del mapa, lo marcamos. Si no eligió
             // modo pero sí holograma, el holo entra como modo sintético para
             // que el inyector lo trate como cualquier otro slot.
