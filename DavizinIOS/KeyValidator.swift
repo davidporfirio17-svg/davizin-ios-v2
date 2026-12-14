@@ -14,6 +14,7 @@ struct KeyResponse: Codable {
 
 struct KeyData: Codable {
     let key_masked: String?
+    let session_token: String?
     let plan: String?
     let trial: Bool?
     let activated_at: Int64?
@@ -329,7 +330,12 @@ class KeyValidator {
                         if let g = resp.data?.game {
                             NyxelServerGameInfo.save(g)
                         }
-                        currentSessionToken = resp.data?.key_masked ?? key
+                        // El worker devuelve en `session_token` un token
+                        // firmado `<expiracionMs>.<hmac>` que /files/* valida
+                        // con df(). Si ponemos otra cosa (key_masked, la key),
+                        // df no la parsea y devuelve SESSION_EXPIRED en todas
+                        // las descargas siguientes.
+                        currentSessionToken = resp.data?.session_token
                         NyxelRemoteConfigStore.recordAccepted()
                         NyxelActivityLog.record("KV: login exitoso — \(rem)s restantes, udid=\(resp.data?.udid_status ?? "?"), modos=\(resp.data?.modes?.count ?? 0)")
                     } else {
