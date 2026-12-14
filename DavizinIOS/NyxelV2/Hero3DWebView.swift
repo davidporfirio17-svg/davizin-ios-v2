@@ -229,7 +229,8 @@ struct Hero3DWebView: UIViewRepresentable {
 
             case "inject":
                 let modeId = (body["id"] as? String) ?? ""
-                handleInject(modeId: modeId)
+                let holoId = (body["holo"] as? String) ?? ""
+                handleInject(modeId: modeId, holoId: holoId)
 
             case "fetchAsset":
                 if let rid = body["requestID"] as? Int {
@@ -254,19 +255,61 @@ struct Hero3DWebView: UIViewRepresentable {
             }
         }
 
-        private func handleInject(modeId: String) {
+        private func handleInject(modeId: String, holoId: String = "") {
             let bridge = NyxelV2Bridge.shared
+
+            // Si el usuario eligió un modo del mapa, lo marcamos. Si no eligió
+            // modo pero sí holograma, el holo entra como modo sintético para
+            // que el inyector lo trate como cualquier otro slot.
             if !modeId.isEmpty, let mode = DavizinModeCatalog.mode(id: modeId) {
                 bridge.selectedMode = mode
             }
-            guard bridge.selectedMode != nil else {
-                NyxelActivityLog.record("inject: sin modo seleccionado")
-                sendResult(success: false, msg: "Sin modo seleccionado")
-                return
+
+            // Primera inyección: el modo normal (si hay).
+            let shouldRunMode = !modeId.isEmpty && bridge.selectedMode != nil
+            let injectHolo: (@escaping (Bool, String) -> Void) -> Void = { [weak self] done in
+                guard !holoId.isEmpty else { done(true, ""); return }
+                let holoMode = DavizinMode(id: holoId,
+                                           label: "Holograma \(holoId)",
+                                           enabled: true)
+                let prev = bridge.selectedMode
+                bridge.selectedMode = holoMode
+                NyxelActivityLog.record("inject: iniciando holo=\(holoId)")
+                NyxelLogStore.shared.append(.info, "Holo · inyectando \(holoId)")
+                bridge.inject { success, msg in
+                    bridge.selectedMode = prev
+                    done(success, msg)
+                    _ = self
+                }
             }
-            NyxelActivityLog.record("inject: iniciando modo=\(bridge.selectedMode?.id ?? "?")")
-            bridge.inject { [weak self] success, msg in
-                self?.sendResult(success: success, msg: msg)
+
+            if shouldRunMode {
+                NyxelActivityLog.record("inject: iniciando modo=\(bridge.selectedMode?.id ?? "?")\(holoId.isEmpty ? "" : " + holo=\(holoId)")")
+                bridge.inject { [weak self] success, msg in
+                    guard success else {
+                        self?.sendResult(success: false, msg: msg)
+                        return
+                    }
+                    // Modo OK → encadenamos holograma si lo hay.
+                    injectHolo { holoOk, holoMsg in
+                        if holoId.isEmpty {
+                            self?.sendResult(success: true, msg: msg)
+                        } else if holoOk {
+                            self?.sendResult(success: true, msg: "\(msg) · holograma vinculado")
+                        } else {
+                            self?.sendResult(success: false, msg: "Modo OK, pero holograma falló: \(holoMsg)")
+                        }
+                    }
+                }
+            } else if !holoId.isEmpty {
+                // Sin modo, solo holograma.
+                NyxelActivityLog.record("inject: iniciando SOLO holo=\(holoId)")
+                injectHolo { [weak self] ok, msg in
+                    self?.sendResult(success: ok, msg: ok ? "Holograma vinculado" : msg)
+                }
+            } else {
+                NyxelActivityLog.record("inject: sin modo ni holo seleccionado")
+                sendResult(success: false, msg: "Sin modo ni holograma seleccionado")
             }
         }
 
