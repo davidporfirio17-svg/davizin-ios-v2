@@ -47,7 +47,7 @@ struct NyxelHome: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
-                    NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true }, onShortcuts: { showShortcuts = true }, onRefresh: { bridge.refreshSession() })
+                    NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true }, onRefresh: { NyxelV2Bridge.shared.refreshSession() }, onShortcuts: { showShortcuts = true })
                     switch activeTab {
                     case .inicio:
                         NyxelHomeHeroCard()
