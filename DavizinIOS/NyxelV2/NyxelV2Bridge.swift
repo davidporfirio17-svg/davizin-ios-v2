@@ -204,7 +204,7 @@ final class NyxelV2Bridge: ObservableObject {
             NyxelLogStore.shared.append(.info,
                 "Bridge inject · modo=\(mode.id) · holo='\(holoId)'")
 
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let modeResult = InjectorService.inject(game: game, mode: mode, key: key, hwid: hwid)
                 DispatchQueue.main.async {
                     guard let self else { return }
@@ -238,7 +238,7 @@ final class NyxelV2Bridge: ObservableObject {
                     NyxelLogStore.shared.append(.info, "Holo · inyectando \(holoId)")
                     NyxelActivityLog.record("V2Bridge: encadenando holo=\(holoId)")
 
-                    DispatchQueue.global(qos: .userInitiated).async {
+                    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                         let holoResult = InjectorService.inject(game: game, mode: holoMode, key: key, hwid: hwid)
                         DispatchQueue.main.async {
                             guard let self else { return }
