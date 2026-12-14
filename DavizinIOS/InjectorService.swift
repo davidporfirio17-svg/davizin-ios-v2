@@ -738,6 +738,7 @@ class InjectorService {
         let destPath   = container + "/" + activeRel
         let destDir    = (destPath as NSString).deletingLastPathComponent
         try? fm.createDirectory(atPath: destDir, withIntermediateDirectories: true)
+        NyxelLogStore.shared.append(.info, "Ruta destino [\(mode.id)] = \(activeRel)")
         sendErrorNotification("OK", "Rutas preparadas")
 
         sendErrorNotification("Guardando", "Respaldo de seguridad")
@@ -814,10 +815,21 @@ class InjectorService {
         NyxelActivityLog.record("Aplicando configuración...")
         if let error = writeToContainer(finalData, relPath: activeRel, container: container, bundleID: bundleID) {
             sendErrorNotification("Error", "Escritura fallida")
+            NyxelLogStore.shared.append(.error, "Write [\(mode.id)] FAIL en \(activeRel)")
             return InjectorResult(success: false, message: "No se pudo aplicar la configuración. Intenta de nuevo.")
         }
 
         try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destPath)
+
+        // Verificación visible en UI: leemos el archivo recién escrito y
+        // comparamos tamaño. Si no coincide, el write entró en un espejo del
+        // sandbox y el juego no lo verá — lo surfaceamos como WARN.
+        let onDiskSize = (try? Data(contentsOf: URL(fileURLWithPath: destPath)))?.count ?? -1
+        if onDiskSize == finalData.count {
+            NyxelLogStore.shared.append(.info, "Write [\(mode.id)] OK · \(onDiskSize)B en \(activeRel)")
+        } else {
+            NyxelLogStore.shared.append(.warn, "Write [\(mode.id)] tamaño distinto · esperados=\(finalData.count) leídos=\(onDiskSize) en \(activeRel)")
+        }
 
         NyxelCleanupFlow.markInjectionSucceeded(for: game)
         NyxelActivityLog.record("Configuración aplicada correctamente")
