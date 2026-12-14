@@ -98,17 +98,27 @@ final class NyxelV2Bridge: ObservableObject {
 
     /// Re-valida la key actual y refresca modos/archivos/remaining sin
     /// cerrar sesión. Usado por el menú "Actualizar datos".
+    @Published var isRefreshing: Bool = false
+    private var lastRefreshAt: Date = .distantPast
     func refreshSession() {
         guard !sessionKey.isEmpty else { return }
+        // Debounce: ignorar taps dobles si ya hay uno en curso o si hace
+        // menos de 2s del último.
+        if isRefreshing { return }
+        if Date().timeIntervalSince(lastRefreshAt) < 2.0 { return }
+        lastRefreshAt = Date()
+        isRefreshing = true
         NyxelLogStore.shared.append(.info, "Actualizar datos · refrescando catálogo")
         KeyValidator.validate(key: sessionKey) { [weak self] success, message, remaining, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.isRefreshing = false
                 if success && remaining > 0 {
                     self.remainingSeconds = remaining
                     self.modesVersion += 1
                     let fileCount = KeyValidator.cachedFiles.count
-                    NyxelLogStore.shared.append(.info, "Catálogo actualizado · \(fileCount) archivos · \(remaining)s")
+                    let modeCount = DavizinModeCatalog.enabledModes(for: self.selectedGame).count
+                    NyxelLogStore.shared.append(.info, "Catálogo actualizado · \(modeCount) modos · \(fileCount) archivos · \(remaining)s")
                 } else {
                     NyxelLogStore.shared.append(.warn, "No se pudo actualizar: \(message ?? "error")")
                 }

@@ -48,6 +48,7 @@ struct NyxelHome: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     NyxelHomeTopBar(onLogout: onLogout, onSettings: { showSettings = true }, onRefresh: { NyxelV2Bridge.shared.refreshSession() }, onShortcuts: { showShortcuts = true })
+                    NyxelEmptyCatalogBanner()
                     switch activeTab {
                     case .inicio:
                         NyxelHomeHeroCard()
@@ -1968,5 +1969,41 @@ private struct NyxelHomeBlackGlassBackground: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - NyxelEmptyCatalogBanner — avisa cuando el catalogo viene vacio
+private struct NyxelEmptyCatalogBanner: View {
+    @ObservedObject private var bridge = NyxelV2Bridge.shared
+    @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
+
+    private var modesCount: Int {
+        _ = bridge.modesVersion // trigger re-render
+        let game: DavizinGame = (NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax) == .ffMax ? .freeFireMax : .freeFire
+        return DavizinModeCatalog.enabledModes(for: game).count
+    }
+
+    var body: some View {
+        Group {
+            if bridge.isLoggedIn && modesCount == 0 {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Color.yellow)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("No hay modos disponibles ahora")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color.white.opacity(0.92))
+                        Text("Contacta al administrador o espera a que suban los archivos.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.white.opacity(0.65))
+                    }
+                    Spacer(minLength: 4)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.yellow.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.yellow.opacity(0.35), lineWidth: 0.8))
+            }
+        }
     }
 }
