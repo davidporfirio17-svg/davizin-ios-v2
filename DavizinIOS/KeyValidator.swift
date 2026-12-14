@@ -324,7 +324,12 @@ class KeyValidator {
                         if let files = resp.data?.files {
                             KeyValidator.cachedFiles = files
                         }
-                        if let modes = resp.data?.modes, !modes.isEmpty {
+                        // Si el server devuelve modos (aunque sea array vacio),
+                        // sobreescribimos el catalogo. No proteger con !isEmpty:
+                        // cuando el admin borra todos los archivos, el server
+                        // regresa modos=[] a proposito; antes, el guard dejaba
+                        // los viejos pegados y el IPA seguia mostrandolos.
+                        if let modes = resp.data?.modes {
                             DavizinModeCatalog.save(modes)
                         }
                         if let g = resp.data?.game {
