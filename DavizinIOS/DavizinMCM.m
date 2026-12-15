@@ -470,6 +470,18 @@ static inline BOOL shouldUseBadQuery(void) {
     return osVersion.majorVersion >= 26;
 }
 
+static inline BOOL shouldUseBlobswap(void) {
+    NSOperatingSystemVersion v = [[NSProcessInfo processInfo] operatingSystemVersion];
+    // Apple parchó worse_query en 27.3; blobswap (hotd0g) sigue en pie.
+    return v.majorVersion > 27 || (v.majorVersion == 27 && v.minorVersion >= 3);
+}
+
+// Importar forward las APIs de blobswap: definidas en blobswap/blob_swap.m,
+// no se expone .h publico desde ObjC puro aqui para evitar colision de nombres.
+extern bool bs_grant(const char *target);
+extern const char *bs_get_log(void);
+extern void bs_clear_log(void);
+
 int64_t DavizinGrantContainerAccess(const char *containerPath) {
     if (!shouldUseBadQuery()) {
         return -1;
@@ -481,6 +493,25 @@ int64_t DavizinGrantContainerAccess(const char *containerPath) {
     }
 
     const char *pathC = [cleanPath UTF8String];
+
+    // Strategy BLOBSWAP (hotd0g): sólo en iOS 27.3+, donde worse_query ya no
+    // existe. Sandbox extension vía siriactionsd + PhotosFileProvider forge.
+    if (shouldUseBlobswap()) {
+        bs_clear_log();
+        bool ok = bs_grant(pathC);
+        const char *logC = bs_get_log();
+        if (logC && logC[0]) {
+            DavizinMCMLog([NSString stringWithFormat:@"blobswap log:\n%s", logC]);
+        }
+        if (ok) {
+            // bs_grant consume la extensión internamente; devolvemos un
+            // handle virtual. El release es no-op (lo manejamos abajo).
+            DavizinMCMLog([NSString stringWithFormat:@"Grant BLOBSWAP para %@: OK", cleanPath]);
+            return 8000;
+        }
+        DavizinMCMLog([NSString stringWithFormat:@"Grant BLOBSWAP para %@: FAIL", cleanPath]);
+        // Igual seguimos intentando las otras por si en 27.3 alguna sorprende.
+    }
 
     // Strategy WQ-SYM: symlink-based sandbox escape (forcequitOS worse_query — primary for iOS 27.0+)
     {
@@ -573,6 +604,11 @@ int64_t DavizinGrantContainerAccess(const char *containerPath) {
 void DavizinReleaseContainerGrant(int64_t handle) {
     if (handle >= 9000) {
         // MCM lease handle — kept alive in sLeases, don't release via bad_query
+        return;
+    }
+    if (handle == 8000) {
+        // blobswap/hotd0g handle: la extension la consumimos en el proceso,
+        // la mantenemos viva hasta el siguiente grant/reinicio.
         return;
     }
     if (handle >= 0) {
