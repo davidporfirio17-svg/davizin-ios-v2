@@ -80,10 +80,14 @@ static bool bs_connect(void) {
     g_conn.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:protocol];
     g_conn.invalidationHandler = ^{
         bs_log("(bs) xpc conn invalidated\n");
+        g_proxy = nil;
+        g_conn = nil;
     };
-    
+
     g_conn.interruptionHandler = ^{
         bs_log("(bs) xpc conn interrupted\n");
+        g_proxy = nil;
+        g_conn = nil;
     };
     
     [g_conn resume];
