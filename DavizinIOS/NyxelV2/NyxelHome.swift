@@ -280,6 +280,7 @@ private struct NyxelPreInjectEnvSheet: View {
     @Binding var isPresented: Bool
     var onConfirmed: () -> Void
     @State private var pick: NyxelGameEnv = .ffMax
+    @AppStorage("nyxel_v2_antenna_mode") private var antennaMode: Bool = false
 
     var body: some View {
         ZStack {
@@ -304,6 +305,35 @@ private struct NyxelPreInjectEnvSheet: View {
                     envOption(.ffMax, title: "Free Fire Max", subtitle: "Versión en HD · recomendada")
                     envOption(.ffNormal, title: "Free Fire", subtitle: "Versión normal · compatibilidad")
                 }
+
+                Button {
+                    HapticsService.light()
+                    antennaMode.toggle()
+                    NyxelLogStore.shared.append(.info, "Antena \(antennaMode ? "activada" : "desactivada") desde pre-inyección")
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(antennaMode ? NyxelPalette.accent : Color.white.opacity(0.5))
+                            .frame(width: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Modo antena").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            Text(antennaMode ? "Activado · se inyectará la variante con antena" : "Desactivado · inyección normal")
+                                .font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
+                        }
+                        Spacer()
+                        ZStack {
+                            Capsule().fill(antennaMode ? NyxelPalette.accent : Color.white.opacity(0.15))
+                                .frame(width: 36, height: 22)
+                            Circle().fill(Color.white).frame(width: 18, height: 18)
+                                .offset(x: antennaMode ? 7 : -7)
+                        }
+                    }
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.03)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(antennaMode ? NyxelPalette.accent.opacity(0.4) : Color.white.opacity(0.08), lineWidth: 0.6))
+                }
+                .buttonStyle(.plain)
 
                 Spacer(minLength: 0)
 
@@ -546,7 +576,6 @@ private struct NyxelHomeTopBar: View {
                 HStack(spacing: 6) {
                     statusPill
                     envPill
-                    antennaPill
                     if bridge.remainingSeconds > 0 {
                         timePill
                     }
@@ -570,11 +599,9 @@ private struct NyxelHomeTopBar: View {
             } label: {
                 Image("ShortcutsIcon")
                     .resizable()
-                    .scaledToFit()
-                    .frame(width: 28, height: 28)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .scaledToFill()
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(NyxelHomeGlass.fill()))
+                    .clipShape(Circle())
                     .overlay(Circle().strokeBorder(NyxelHomeGlass.edge(), lineWidth: 0.8).allowsHitTesting(false))
             }
             .buttonStyle(.plain)
