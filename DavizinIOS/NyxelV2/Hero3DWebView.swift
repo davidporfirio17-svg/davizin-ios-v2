@@ -116,7 +116,9 @@ struct Hero3DWebView: UIViewRepresentable {
                 let thumb = f.thumbnail?.route ?? "SIN ROUTE"
                 NyxelLogStore.shared.append(.info, "Holo · candidato id=\(id) suf=\(suf) thumb=\(thumb)")
             }
-            let holoFiles = allHoloFiles.filter { f in
+            let tierFiltered = allHoloFiles.filter { KeyValidator.canAccessHologram($0) }
+            NyxelLogStore.shared.append(.info, "Holo · tier=\(KeyValidator.currentTier) · \(tierFiltered.count) tras filtro tier")
+            let holoFiles = tierFiltered.filter { f in
                 let id = f.id ?? ""
                 let isFFNormalEntry = id.hasSuffix("-ff")
                 return isFFMax ? !isFFNormalEntry : isFFNormalEntry
