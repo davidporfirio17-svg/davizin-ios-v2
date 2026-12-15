@@ -78,9 +78,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         NyxelActivityLog.record("URL scheme recibido: \(url.absoluteString)")
 
         if useNyxelV2 {
+            // Flujo rapido por atajo: sin preflight ni confirmacion de entorno.
+            // Se dispara DIRECTO sobre el bridge y la UI solo muestra el estado
+            // final (succeeded/failed) via operationState.
             let v2bridge = NyxelV2Bridge.shared
             if v2bridge.isLoggedIn {
-                v2bridge.inject { _, _ in }
+                switch action {
+                case .inject: v2bridge.inject { _, _ in }
+                case .clean:  v2bridge.clean  { _, _ in }
+                }
             }
         } else if let bridge, let vc = window?.rootViewController as? ViewController,
            !bridge.currentKey.isEmpty {

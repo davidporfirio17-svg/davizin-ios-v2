@@ -40,6 +40,7 @@ struct NyxelHome: View {
     @State private var showExpiryToast: Bool = false
     @State private var showPreflight: Bool = false
     @State private var showShortcuts: Bool = false
+    @State private var showPreInjectEnv: Bool = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -53,7 +54,7 @@ struct NyxelHome: View {
                     case .inicio:
                         NyxelHomeHeroCard()
                         if manualMode {
-                            NyxelManualButtons(onInyectarRequest: { showPreflight = true })
+                            NyxelManualButtons(onInyectarRequest: { showPreInjectEnv = true })
                                 .transition(.scale.combined(with: .opacity))
                         }
                     case .cuenta:
@@ -87,6 +88,18 @@ struct NyxelHome: View {
         }
         .sheet(isPresented: $showPreflight) {
             preflightSheet
+        }
+        .sheet(isPresented: $showPreInjectEnv) {
+            NyxelPreInjectEnvSheet(
+                gameEnvRaw: $gameEnvRaw,
+                isPresented: $showPreInjectEnv,
+                onConfirmed: {
+                    syncBridgeGame(from: gameEnvRaw)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        showPreflight = true
+                    }
+                }
+            )
         }
         .sheet(isPresented: $showShortcuts) {
             shortcutsSheet
@@ -259,6 +272,115 @@ private struct NyxelEnvPromptSheet: View {
     }
 }
 
+// MARK: - Pre-inject env confirm (aparece ANTES de cada inyeccion manual)
+// Igual que NyxelEnvPromptSheet pero con callback onConfirmed en vez de
+// tocar envConfirmed. Evita que el cliente se equivoque de entorno.
+private struct NyxelPreInjectEnvSheet: View {
+    @Binding var gameEnvRaw: String
+    @Binding var isPresented: Bool
+    var onConfirmed: () -> Void
+    @State private var pick: NyxelGameEnv = .ffMax
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 18) {
+                VStack(spacing: 6) {
+                    Image(systemName: "gamecontroller.fill")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("¿Vas a jugar aquí?")
+                        .font(.system(size: 22, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text("Confirma el entorno antes de inyectar. Puedes cambiarlo cada vez.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                }
+                .padding(.top, 20)
+
+                VStack(spacing: 10) {
+                    envOption(.ffMax, title: "Free Fire Max", subtitle: "Versión en HD · recomendada")
+                    envOption(.ffNormal, title: "Free Fire", subtitle: "Versión normal · compatibilidad")
+                }
+
+                Spacer(minLength: 0)
+
+                Button {
+                    HapticsService.medium()
+                    gameEnvRaw = pick.rawValue
+                    NyxelLogStore.shared.append(.info, "Entorno confirmado antes de inyectar: \(pick.label)")
+                    isPresented = false
+                    onConfirmed()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bolt.fill")
+                        Text("Confirmar e inyectar")
+                    }
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .tracking(0.6)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(hex: 0x1C1C24), Color(hex: 0x05050A)], startPoint: .top, endPoint: .bottom))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.32), lineWidth: 0.6)
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button { isPresented = false } label: {
+                    Text("Cancelar")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+        }
+        .onAppear {
+            pick = NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax
+        }
+    }
+
+    private func envOption(_ env: NyxelGameEnv, title: String, subtitle: String) -> some View {
+        Button {
+            HapticsService.light()
+            pick = env
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.3), lineWidth: 1).frame(width: 22, height: 22)
+                    if pick == env {
+                        Circle().fill(Color.white).frame(width: 12, height: 12)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.5))
+                }
+                Spacer()
+            }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(pick == env ? Color.white.opacity(0.08) : Color.white.opacity(0.03))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(pick == env ? Color.white.opacity(0.32) : Color.white.opacity(0.08), lineWidth: 0.6)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Settings sheet — toggles discretos (modo manual, con antena).
 private struct NyxelSettingsSheet: View {
     @Binding var manualMode: Bool
@@ -399,6 +521,7 @@ private struct NyxelHomeTopBar: View {
     var onShortcuts: () -> Void = {}
     @ObservedObject private var bridge = NyxelV2Bridge.shared
     @AppStorage("nyxel_v2_game_env") private var gameEnvRaw: String = NyxelGameEnv.ffMax.rawValue
+    @AppStorage("nyxel_v2_antenna_mode") private var antennaMode: Bool = false
 
     private var gameEnv: NyxelGameEnv {
         NyxelGameEnv(rawValue: gameEnvRaw) ?? .ffMax
@@ -423,6 +546,7 @@ private struct NyxelHomeTopBar: View {
                 HStack(spacing: 6) {
                     statusPill
                     envPill
+                    antennaPill
                     if bridge.remainingSeconds > 0 {
                         timePill
                     }
@@ -545,6 +669,36 @@ private struct NyxelHomeTopBar: View {
         .padding(.vertical, 2)
         .background(Capsule().fill(Color.white.opacity(0.06)))
         .overlay(Capsule().stroke(Color.white.opacity(0.15), lineWidth: 0.5))
+    }
+
+    private var antennaPill: some View {
+        Button {
+            HapticsService.light()
+            antennaMode.toggle()
+            NyxelLogStore.shared.append(.info, "Antena \(antennaMode ? "activada" : "desactivada") desde chip")
+        } label: {
+            HStack(spacing: 3) {
+                Circle()
+                    .fill(antennaMode ? NyxelPalette.accent : Color.white.opacity(0.25))
+                    .frame(width: 4, height: 4)
+                    .shadow(color: antennaMode ? NyxelPalette.accent.opacity(0.7) : .clear, radius: 3)
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(antennaMode ? NyxelPalette.accent : Color.white.opacity(0.45))
+                Text("ANTENA")
+                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+                    .tracking(0.4)
+                    .foregroundStyle(antennaMode ? Color.white : Color.white.opacity(0.5))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(antennaMode ? NyxelPalette.accent.opacity(0.14) : Color.white.opacity(0.04)))
+            .overlay(Capsule().stroke(antennaMode ? NyxelPalette.accent.opacity(0.5) : Color.white.opacity(0.12), lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(antennaMode ? "Antena activada, toca para desactivar" : "Antena desactivada, toca para activar")
     }
 
     private var envPill: some View {
@@ -1440,7 +1594,14 @@ private struct NyxelShortcutsSheet: View {
             Color.black.ignoresSafeArea()
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
-                    HStack {
+                    HStack(spacing: 14) {
+                        Image("ShortcutsIcon")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .shadow(color: .black.opacity(0.5), radius: 8, x: 0, y: 4)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Circle().fill(Color.white).frame(width: 6, height: 6)
@@ -1450,8 +1611,10 @@ private struct NyxelShortcutsSheet: View {
                                     .foregroundStyle(Color.white.opacity(0.85))
                             }
                             Text("Configurar atajos")
-                                .font(.system(size: 28, weight: .heavy, design: .rounded))
+                                .font(.system(size: 26, weight: .heavy, design: .rounded))
                                 .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
                         Spacer()
                         Button { dismiss() } label: {
