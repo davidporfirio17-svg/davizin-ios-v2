@@ -503,18 +503,28 @@ int64_t DavizinGrantContainerAccess(const char *containerPath) {
     // Timeout duro de 15s: si XPC siriactionsd no contesta, abandonamos y
     // dejamos que las siguientes estrategias intenten, en vez de colgar la UI.
     if (shouldUseBlobswap()) {
+        // Blobswap acepta sólo /private/var/mobile/... — canonicalizar.
+        NSString *bsPath = cleanPath;
+        if ([bsPath hasPrefix:@"/var/mobile/"]) {
+            bsPath = [@"/private" stringByAppendingString:bsPath];
+        }
         bs_clear_log();
-        NSString *pathCopy = [cleanPath copy];
+        NSString *pathCopy = [bsPath copy];
         __block bool bs_ok = false;
-        __block bool bs_done = false;
+        // Serializar blobswap: g_proxy/g_conn son static, las 3 llamadas
+        // (root/dir/file) corrían en paralelo y pisaban el estado.
+        static dispatch_queue_t bsQueue;
+        static dispatch_once_t bsQueueOnce;
+        dispatch_once(&bsQueueOnce, ^{
+            bsQueue = dispatch_queue_create("com.davizin.blobswap", DISPATCH_QUEUE_SERIAL);
+        });
         dispatch_semaphore_t bs_sema = dispatch_semaphore_create(0);
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        dispatch_async(bsQueue, ^{
             @try {
                 bs_ok = bs_grant([pathCopy UTF8String]);
             } @catch (NSException *ex) {
                 DavizinMCMLog([NSString stringWithFormat:@"blobswap excepción: %@", ex.reason]);
             }
-            bs_done = true;
             dispatch_semaphore_signal(bs_sema);
         });
         long waitRc = dispatch_semaphore_wait(bs_sema,
