@@ -709,21 +709,11 @@ private struct NyxelHomeTopBar: View {
             antennaMode.toggle()
             NyxelLogStore.shared.append(.info, "Antena \(antennaMode ? "activada" : "desactivada") desde chip")
         } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(antennaMode ? NyxelPalette.accent : Color.white.opacity(0.45))
-                if antennaMode {
-                    Text("ON")
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .tracking(0.4)
-                        .foregroundStyle(Color.white)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(antennaMode ? NyxelPalette.accent : Color.white.opacity(0.45))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
             .background(Capsule().fill(antennaMode ? NyxelPalette.accent.opacity(0.14) : Color.white.opacity(0.04)))
             .overlay(Capsule().stroke(antennaMode ? NyxelPalette.accent.opacity(0.5) : Color.white.opacity(0.12), lineWidth: 0.6))
         }
