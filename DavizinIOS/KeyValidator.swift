@@ -16,6 +16,7 @@ struct KeyData: Codable {
     let key_masked: String?
     let session_token: String?
     let plan: String?
+    let tier: String?
     let trial: Bool?
     let activated_at: Int64?
     let duration_seconds: Int?
@@ -72,6 +73,7 @@ struct KeyFileInfo: Codable {
     let mime: String?
     let route: String?
     let method: String?
+    let accessTier: String?
     let thumbnail: KeyFileThumbnail?
     let slots: KeyFileSlots?
 }
@@ -108,15 +110,33 @@ class KeyValidator {
     /// Token efímero emitido por el Worker para las operaciones posteriores.
     /// No se persiste en UserDefaults: debe desaparecer al cerrar la app.
     private(set) static var currentSessionToken: String?
+    private(set) static var currentTier: String = "basic"
     private(set) static var lastCountryCode: String?
     private(set) static var lastValidationWasVersionUnavailable = false
     static var cachedFiles: [KeyFileInfo] = []
 
     static func clearSession() {
         currentSessionToken = nil
+        currentTier = "basic"
         lastCountryCode = nil
         lastValidationWasVersionUnavailable = false
         cachedFiles = []
+    }
+
+    static func tierLevel(_ tier: String) -> Int {
+        switch tier.lowercased() {
+        case "davizin": return 2
+        case "reseller": return 1
+        default: return 0
+        }
+    }
+
+    static func canAccessHologram(_ file: KeyFileInfo) -> Bool {
+        let userLevel = tierLevel(currentTier)
+        if userLevel == 0 { return false }
+        if userLevel >= 2 { return true }
+        let fileTier = file.accessTier ?? "basic"
+        return tierLevel(currentTier) >= tierLevel(fileTier)
     }
 
     private static let installationService = "com.davizin.client-installation"
@@ -341,10 +361,12 @@ class KeyValidator {
                         // df no la parsea y devuelve SESSION_EXPIRED en todas
                         // las descargas siguientes.
                         currentSessionToken = resp.data?.session_token
+                        currentTier = resp.data?.tier ?? "basic"
                         NyxelRemoteConfigStore.recordAccepted()
-                        NyxelActivityLog.record("KV: login exitoso — \(rem)s restantes, udid=\(resp.data?.udid_status ?? "?"), modos=\(resp.data?.modes?.count ?? 0)")
+                        NyxelActivityLog.record("KV: login exitoso — \(rem)s restantes, tier=\(currentTier), udid=\(resp.data?.udid_status ?? "?"), modos=\(resp.data?.modes?.count ?? 0)")
                     } else {
                         currentSessionToken = nil
+                        currentTier = "basic"
                         NyxelActivityLog.record("KV: login rechazado — code=\(resp.error_code ?? "nil")")
                     }
 

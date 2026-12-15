@@ -1209,6 +1209,7 @@ private struct NyxelCuentaView: View {
             VStack(spacing: 10) {
                 row("KEY",       value: "••••••••1D30", mono: true)
                 row("PLAN",      value: "semana")
+                row("TIER",      value: KeyValidator.currentTier.uppercased())
                 row("DURACIÓN",  value: "7 días")
                 row("ACTIVADA",  value: "02 Dec 2026 at 4:19 PM")
                 row("EXPIRA",    value: "09 Dec 2026 at 4:00 PM")
