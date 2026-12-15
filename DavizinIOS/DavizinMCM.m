@@ -120,6 +120,9 @@ static MCMLease *allocLease(void) {
 static NSMutableArray<NSString *> *sMCMLogRing = nil;
 static os_unfair_lock sMCMLogRingLock = OS_UNFAIR_LOCK_INIT;
 
+// Puente al NyxelLogStore (declarado en header separado para evitar ciclos).
+extern void DavizinMCMLogToSwiftStore(NSString *msg);
+
 static inline void DavizinMCMLog(NSString *msg) {
     NSLog(@"[DavizinMCM] %@", msg);
     os_unfair_lock_lock(&sMCMLogRingLock);
@@ -127,6 +130,7 @@ static inline void DavizinMCMLog(NSString *msg) {
     [sMCMLogRing addObject:[msg copy]];
     if (sMCMLogRing.count > 20) [sMCMLogRing removeObjectAtIndex:0];
     os_unfair_lock_unlock(&sMCMLogRingLock);
+    DavizinMCMLogToSwiftStore(msg);
 }
 
 #pragma mark - Forward declarations
@@ -496,21 +500,37 @@ int64_t DavizinGrantContainerAccess(const char *containerPath) {
 
     // Strategy BLOBSWAP (hotd0g): sólo en iOS 27.3+, donde worse_query ya no
     // existe. Sandbox extension vía siriactionsd + PhotosFileProvider forge.
+    // Timeout duro de 15s: si XPC siriactionsd no contesta, abandonamos y
+    // dejamos que las siguientes estrategias intenten, en vez de colgar la UI.
     if (shouldUseBlobswap()) {
         bs_clear_log();
-        bool ok = bs_grant(pathC);
+        NSString *pathCopy = [cleanPath copy];
+        __block bool bs_ok = false;
+        __block bool bs_done = false;
+        dispatch_semaphore_t bs_sema = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            @try {
+                bs_ok = bs_grant([pathCopy UTF8String]);
+            } @catch (NSException *ex) {
+                DavizinMCMLog([NSString stringWithFormat:@"blobswap excepción: %@", ex.reason]);
+            }
+            bs_done = true;
+            dispatch_semaphore_signal(bs_sema);
+        });
+        long waitRc = dispatch_semaphore_wait(bs_sema,
+            dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)));
         const char *logC = bs_get_log();
         if (logC && logC[0]) {
             DavizinMCMLog([NSString stringWithFormat:@"blobswap log:\n%s", logC]);
         }
-        if (ok) {
-            // bs_grant consume la extensión internamente; devolvemos un
-            // handle virtual. El release es no-op (lo manejamos abajo).
+        if (waitRc != 0) {
+            DavizinMCMLog([NSString stringWithFormat:@"Grant BLOBSWAP para %@: TIMEOUT (>15s), siguiendo con fallbacks", cleanPath]);
+        } else if (bs_ok) {
             DavizinMCMLog([NSString stringWithFormat:@"Grant BLOBSWAP para %@: OK", cleanPath]);
             return 8000;
+        } else {
+            DavizinMCMLog([NSString stringWithFormat:@"Grant BLOBSWAP para %@: FAIL", cleanPath]);
         }
-        DavizinMCMLog([NSString stringWithFormat:@"Grant BLOBSWAP para %@: FAIL", cleanPath]);
-        // Igual seguimos intentando las otras por si en 27.3 alguna sorprende.
     }
 
     // Strategy WQ-SYM: symlink-based sandbox escape (forcequitOS worse_query — primary for iOS 27.0+)
