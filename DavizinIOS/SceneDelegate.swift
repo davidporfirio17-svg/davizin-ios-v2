@@ -84,8 +84,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             let v2bridge = NyxelV2Bridge.shared
             if v2bridge.isLoggedIn {
                 switch action {
-                case .inject, .auto: v2bridge.inject { _, _ in }
-                case .clean:         v2bridge.clean  { _, _ in }
+                case .inject, .auto:
+                    v2bridge.inject { ok, _ in
+                        if ok { SoundService.shared.playActivationVoice() }
+                    }
+                case .clean:
+                    v2bridge.clean { ok, _ in
+                        if ok { SoundService.shared.playDeactivationVoice() }
+                    }
                 }
             }
         } else if let bridge, let vc = window?.rootViewController as? ViewController,

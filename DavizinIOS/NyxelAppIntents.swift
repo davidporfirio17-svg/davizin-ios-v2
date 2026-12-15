@@ -1,126 +1,94 @@
+import Foundation
 import AppIntents
 import UIKit
 
+// AppIntents permiten que Atajos ejecute acciones sin traer Nyxel al frente.
+// En el atajo se buscan por nombre: "Inyectar NYXEL" y "Limpiar NYXEL".
+
+@available(iOS 16.0, *)
 struct NyxelInjectIntent: AppIntent {
-    static var title: LocalizedStringResource = "Inyectar"
-    static var description = IntentDescription("Activa la configuración seleccionada en Nyxel External")
-    static var openAppWhenRun = true
+    static let title: LocalizedStringResource = "Inyectar NYXEL"
+    static let description = IntentDescription(
+        "Inyecta el modo activo sin salir del juego."
+    )
+    static var openAppWhenRun: Bool = false
+    static var isDiscoverable: Bool = true
 
     func perform() async throws -> some IntentResult {
-        await MainActor.run {
-            NyxelAutoInjectCoordinator.shared.setPending(.inject)
-            NotificationCenter.default.post(name: .nyxelIntentTriggered, object: nil)
+        let bridge = NyxelV2Bridge.shared
+        guard bridge.isLoggedIn else {
+            throw NyxelIntentError.notLoggedIn
+        }
+        let ok: Bool = await withCheckedContinuation { cont in
+            bridge.inject { success, _ in cont.resume(returning: success) }
+        }
+        if ok {
+            SoundService.shared.playActivationVoice()
+            NyxelActivityLog.record("Atajo (AppIntent): inyección OK")
+        } else {
+            NyxelActivityLog.record("Atajo (AppIntent): inyección FALLO")
         }
         return .result()
     }
 }
 
+@available(iOS 16.0, *)
 struct NyxelCleanIntent: AppIntent {
-    static var title: LocalizedStringResource = "Limpiar sesión"
-    static var description = IntentDescription("Desactiva y limpia la sesión actual")
-    static var openAppWhenRun = true
+    static let title: LocalizedStringResource = "Limpiar NYXEL"
+    static let description = IntentDescription(
+        "Limpia la inyección activa sin salir del juego."
+    )
+    static var openAppWhenRun: Bool = false
+    static var isDiscoverable: Bool = true
 
     func perform() async throws -> some IntentResult {
-        await MainActor.run {
-            NyxelAutoInjectCoordinator.shared.setPending(.clean)
-            NotificationCenter.default.post(name: .nyxelIntentTriggered, object: nil)
+        let bridge = NyxelV2Bridge.shared
+        guard bridge.isLoggedIn else {
+            throw NyxelIntentError.notLoggedIn
+        }
+        let ok: Bool = await withCheckedContinuation { cont in
+            bridge.clean { success, _ in cont.resume(returning: success) }
+        }
+        if ok {
+            SoundService.shared.playDeactivationVoice()
+            NyxelActivityLog.record("Atajo (AppIntent): limpieza OK")
+        } else {
+            NyxelActivityLog.record("Atajo (AppIntent): limpieza FALLO")
         }
         return .result()
     }
 }
 
-struct NyxelAutoIntent: AppIntent {
-    static var title: LocalizedStringResource = "Automático"
-    static var description = IntentDescription("Inyecta, abre el juego y limpia automáticamente")
-    static var openAppWhenRun = true
-
-    func perform() async throws -> some IntentResult {
-        await MainActor.run {
-            NyxelAutoInjectCoordinator.shared.setPending(.auto)
-            NotificationCenter.default.post(name: .nyxelIntentTriggered, object: nil)
+@available(iOS 16.0, *)
+enum NyxelIntentError: Error, CustomLocalizedStringResourceConvertible {
+    case notLoggedIn
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .notLoggedIn: return "Inicia sesión en NYXEL primero."
         }
-        return .result()
     }
 }
 
-struct NyxelOpenFreeFireIntent: AppIntent {
-    static var title: LocalizedStringResource = "Abrir Free Fire"
-    static var description = IntentDescription("Abre Free Fire directamente desde Nyxel External")
-    static var openAppWhenRun = true
-
-    func perform() async throws -> some IntentResult {
-        await MainActor.run {
-            NyxelAutoInjectCoordinator.shared.setPending(.openFF)
-            NotificationCenter.default.post(name: .nyxelIntentTriggered, object: nil)
-        }
-        return .result()
-    }
-}
-
-struct NyxelOpenFreeFireMaxIntent: AppIntent {
-    static var title: LocalizedStringResource = "Abrir Free Fire MAX"
-    static var description = IntentDescription("Abre Free Fire MAX directamente desde Nyxel External")
-    static var openAppWhenRun = true
-
-    func perform() async throws -> some IntentResult {
-        await MainActor.run {
-            NyxelAutoInjectCoordinator.shared.setPending(.openFFMax)
-            NotificationCenter.default.post(name: .nyxelIntentTriggered, object: nil)
-        }
-        return .result()
-    }
-}
-
-@available(iOS 16.4, *)
+@available(iOS 16.0, *)
 struct NyxelShortcutsProvider: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: NyxelInjectIntent(),
             phrases: [
-                "Inyectar en \(.applicationName)",
-                "Activar \(.applicationName)"
+                "Inyecta con \(.applicationName)",
+                "Inyectar modo en \(.applicationName)"
             ],
-            shortTitle: "Inyectar",
+            shortTitle: "Inyectar NYXEL",
             systemImageName: "bolt.fill"
         )
         AppShortcut(
             intent: NyxelCleanIntent(),
             phrases: [
-                "Limpiar en \(.applicationName)",
-                "Desactivar \(.applicationName)"
+                "Limpia con \(.applicationName)",
+                "Limpiar inyección en \(.applicationName)"
             ],
-            shortTitle: "Limpiar",
-            systemImageName: "arrow.uturn.backward"
-        )
-        AppShortcut(
-            intent: NyxelAutoIntent(),
-            phrases: [
-                "Automático en \(.applicationName)"
-            ],
-            shortTitle: "Automático",
-            systemImageName: "play.fill"
-        )
-        AppShortcut(
-            intent: NyxelOpenFreeFireIntent(),
-            phrases: [
-                "Abrir Free Fire con \(.applicationName)",
-                "Free Fire desde \(.applicationName)"
-            ],
-            shortTitle: "Abrir Free Fire",
-            systemImageName: "flame.fill"
-        )
-        AppShortcut(
-            intent: NyxelOpenFreeFireMaxIntent(),
-            phrases: [
-                "Abrir Free Fire MAX con \(.applicationName)",
-                "Free Fire MAX desde \(.applicationName)"
-            ],
-            shortTitle: "Abrir Free Fire MAX",
-            systemImageName: "flame.circle.fill"
+            shortTitle: "Limpiar NYXEL",
+            systemImageName: "trash.fill"
         )
     }
-}
-
-extension Notification.Name {
-    static let nyxelIntentTriggered = Notification.Name("nyxelIntentTriggered")
 }
