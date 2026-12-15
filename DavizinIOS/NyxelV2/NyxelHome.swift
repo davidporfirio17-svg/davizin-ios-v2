@@ -1646,14 +1646,11 @@ private struct NyxelShortcutsSheet: View {
                     }
                     .padding(.top, 10)
 
-                    Text("Agrega los atajos listos a Mis Atajos con un tap. iOS te pedirá confirmar una vez.")
+                    Text("NYXEL registró las acciones Inyectar NYXEL y Limpiar NYXEL. Corren sin salir del juego. Toca el botón para abrir Atajos; agrega una acción, busca 'nyxel' y aparecen.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-
-                    addShortcutButton(title: "Agregar · Inyectar NYXEL", icon: "bolt.fill", isClean: false)
-                    addShortcutButton(title: "Agregar · Limpiar NYXEL", icon: "trash.fill", isClean: true)
 
                     openShortcutsAppButton
                         .padding(.top, 2)
