@@ -24,6 +24,9 @@ struct NyxelInjectIntent: AppIntent {
         }
         if ok {
             SoundService.shared.playActivationVoice()
+            // Esperar a que el audio termine; si retornamos antes,
+            // iOS puede matar el proceso del intent a medio sonido.
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             NyxelActivityLog.record("Atajo (AppIntent): inyección OK")
         } else {
             NyxelActivityLog.record("Atajo (AppIntent): inyección FALLO")
@@ -51,6 +54,7 @@ struct NyxelCleanIntent: AppIntent {
         }
         if ok {
             SoundService.shared.playDeactivationVoice()
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             NyxelActivityLog.record("Atajo (AppIntent): limpieza OK")
         } else {
             NyxelActivityLog.record("Atajo (AppIntent): limpieza FALLO")

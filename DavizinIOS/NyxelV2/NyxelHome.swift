@@ -1646,11 +1646,21 @@ private struct NyxelShortcutsSheet: View {
                     }
                     .padding(.top, 10)
 
-                    Text("Cada card trae el link directo de la acción. Copia el link, crea un atajo con una sola acción 'Abrir URL' y pégalo. Luego lo asignas a la bolita de AssistiveTouch.")
+                    Text("NYXEL ya registró sus acciones nativas en Atajos: Inyectar NYXEL y Limpiar NYXEL. Corren sin salir del juego. Toca el botón de abajo para abrir Atajos y agregarlas.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+
+                    openShortcutsAppButton
+                        .padding(.top, 2)
+
+                    Text("Si prefieres el modo clásico (saldrás del juego momentáneamente), copia estos links y usa la acción 'Abrir URL':")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 10)
 
                     shortcutCard(openEntry)
                     shortcutCard(injectEntry)
@@ -1794,6 +1804,35 @@ private struct NyxelShortcutsSheet: View {
     private var cardStroke: some View {
         RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
             .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
+    }
+
+    private var openShortcutsAppButton: some View {
+        Button {
+            HapticsService.medium()
+            if let url = URL(string: "shortcuts://") {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image("ShortcutsIcon")
+                    .resizable().scaledToFit().frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                Text("Abrir Atajos · agregar Inyectar NYXEL")
+                    .font(.system(size: 13, weight: .heavy, design: .rounded))
+                Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity).frame(height: 52)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [NyxelPalette.accent, NyxelPalette.accentDeep], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.28), lineWidth: 0.6)
+            )
+            .shadow(color: NyxelPalette.accent.opacity(0.35), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
     }
 
     private var openAccessibilityButton: some View {
