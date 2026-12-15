@@ -19,18 +19,15 @@ struct NyxelInjectIntent: AppIntent {
         guard bridge.isLoggedIn else {
             throw NyxelIntentError.notLoggedIn
         }
+        // Audio al inicio en paralelo con la inyección, así suena casi al
+        // instante tras tocar el atajo en vez de esperar al final.
+        SoundService.shared.playActivationVoice()
         let ok: Bool = await withCheckedContinuation { cont in
             bridge.inject { success, _ in cont.resume(returning: success) }
         }
-        if ok {
-            SoundService.shared.playActivationVoice()
-            // Esperar a que el audio termine; si retornamos antes,
-            // iOS puede matar el proceso del intent a medio sonido.
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            NyxelActivityLog.record("Atajo (AppIntent): inyección OK")
-        } else {
-            NyxelActivityLog.record("Atajo (AppIntent): inyección FALLO")
-        }
+        // Mantener el proceso vivo hasta que el audio acabe.
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        NyxelActivityLog.record("Atajo (AppIntent): inyección \(ok ? "OK" : "FALLO")")
         return .result()
     }
 }
@@ -49,12 +46,12 @@ struct NyxelCleanIntent: AppIntent {
         guard bridge.isLoggedIn else {
             throw NyxelIntentError.notLoggedIn
         }
+        SoundService.shared.playDeactivationVoice()
         let ok: Bool = await withCheckedContinuation { cont in
             bridge.clean { success, _ in cont.resume(returning: success) }
         }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
         if ok {
-            SoundService.shared.playDeactivationVoice()
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
             NyxelActivityLog.record("Atajo (AppIntent): limpieza OK")
         } else {
             NyxelActivityLog.record("Atajo (AppIntent): limpieza FALLO")
