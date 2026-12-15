@@ -485,14 +485,17 @@ class InjectorService {
     private static func downloadCandidates(for mode: DavizinMode, game: DavizinGame) -> [String] {
         var candidates: [String] = []
         let baseId = mode.id
-        if game == .freeFire {
-            candidates.append(baseId + "-ff")
-            candidates.append(baseId)
-        } else {
-            candidates.append(baseId)
-        }
-        if let cached = fileIDFromCachedFiles(for: mode, game: game), !candidates.contains(cached) {
+        // Si el matcher del server identificó un archivo específico (por ejemplo
+        // la variante con antena cuando el toggle está ON), lo intentamos PRIMERO
+        // para que gane sobre el nombre-base, que si no siempre sería el que inyecta.
+        if let cached = fileIDFromCachedFiles(for: mode, game: game) {
             candidates.append(cached)
+        }
+        if game == .freeFire {
+            if !candidates.contains(baseId + "-ff") { candidates.append(baseId + "-ff") }
+            if !candidates.contains(baseId) { candidates.append(baseId) }
+        } else {
+            if !candidates.contains(baseId) { candidates.append(baseId) }
         }
         return candidates
     }
