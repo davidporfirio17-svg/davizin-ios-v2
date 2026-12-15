@@ -42,6 +42,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         clearLegacyInjectionNotifications()
         application.logNyxelLaunchInfo()
 
+        // Diagnóstico: loguea qué entitlements lleva realmente el binario firmado.
+        // Clave para saber si com.apple.developer.siri llegó o fue stripeado por el signer.
+        NyxelEntitlementsLog.dumpOnce()
+
         // NyxelV2 UI activada por defecto
         if UserDefaults.standard.object(forKey: "nyxel_use_v2_ui") == nil {
             UserDefaults.standard.set(true, forKey: "nyxel_use_v2_ui")
