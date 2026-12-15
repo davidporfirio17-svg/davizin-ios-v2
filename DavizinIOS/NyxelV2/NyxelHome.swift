@@ -1646,11 +1646,14 @@ private struct NyxelShortcutsSheet: View {
                     }
                     .padding(.top, 10)
 
-                    Text("NYXEL ya registró sus acciones nativas en Atajos: Inyectar NYXEL y Limpiar NYXEL. Corren sin salir del juego. Toca el botón de abajo para abrir Atajos y agregarlas.")
+                    Text("Agrega los atajos listos a Mis Atajos con un tap. iOS te pedirá confirmar una vez.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+
+                    addShortcutButton(title: "Agregar · Inyectar NYXEL", icon: "bolt.fill", isClean: false)
+                    addShortcutButton(title: "Agregar · Limpiar NYXEL", icon: "trash.fill", isClean: true)
 
                     openShortcutsAppButton
                         .padding(.top, 2)
@@ -1804,6 +1807,40 @@ private struct NyxelShortcutsSheet: View {
     private var cardStroke: some View {
         RoundedRectangle(cornerRadius: NyxelRadius.lg, style: .continuous)
             .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
+    }
+
+    private func addShortcutButton(title: String, icon: String, isClean: Bool) -> some View {
+        Button {
+            HapticsService.medium()
+            guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                  let root = scene.keyWindow?.rootViewController else { return }
+            var top = root
+            while let p = top.presentedViewController { top = p }
+            if isClean {
+                NyxelShortcutExporter.exportLimpiar(from: top)
+            } else {
+                NyxelShortcutExporter.exportInyectar(from: top)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 14, weight: .bold))
+                Text(title).font(.system(size: 13, weight: .heavy, design: .rounded))
+                Spacer()
+                Image(systemName: "plus.circle.fill").font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.9))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity).frame(height: 50)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0x1E1E26), Color(hex: 0x0B0B10)], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.18), lineWidth: 0.6)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private var openShortcutsAppButton: some View {
