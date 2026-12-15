@@ -573,14 +573,18 @@ private struct NyxelHomeTopBar: View {
                         .minimumScaleFactor(0.6)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 6) {
-                    statusPill
-                    envPill
-                    if bridge.remainingSeconds > 0 {
-                        timePill
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        statusPill
+                        envPill
+                        antennaPill
+                        if bridge.remainingSeconds > 0 {
+                            timePill
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .scrollDisabled(false)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
