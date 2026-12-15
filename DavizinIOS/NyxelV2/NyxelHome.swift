@@ -1646,25 +1646,19 @@ private struct NyxelShortcutsSheet: View {
                     }
                     .padding(.top, 10)
 
-                    Text("NYXEL registró las acciones Inyectar NYXEL y Limpiar NYXEL. Corren sin salir del juego. Toca el botón para abrir Atajos; agrega una acción, busca 'nyxel' y aparecen.")
+                    Text("Toca para agregar cada atajo a tu biblioteca. iOS te pedirá confirmar una vez y queda listo en Mis Atajos.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
+                    iCloudShortcutButton(title: "Agregar · Inyectar", icon: "bolt.fill", url: "https://www.icloud.com/shortcuts/4cd3ca9c353d4568a5d3ae098690fb0e")
+                    iCloudShortcutButton(title: "Agregar · Limpiar", icon: "trash.fill", url: "https://www.icloud.com/shortcuts/b3ba43c2bce54a47a90b04a9e7f2666c")
+                    iCloudShortcutButton(title: "Agregar · Abrir Free Fire", icon: "gamecontroller.fill", url: "https://www.icloud.com/shortcuts/428307539618418b9c0195c4668a2703")
+                    iCloudShortcutButton(title: "Agregar · Abrir Free Fire Max", icon: "gamecontroller.fill", url: "https://www.icloud.com/shortcuts/2f092ed6cbb24013a84144a13f0e5ec6")
+
                     openShortcutsAppButton
-                        .padding(.top, 2)
-
-                    Text("Si prefieres el modo clásico (saldrás del juego momentáneamente), copia estos links y usa la acción 'Abrir URL':")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.4))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 10)
-
-                    shortcutCard(openEntry)
-                    shortcutCard(injectEntry)
-                    shortcutCard(cleanEntry)
 
                     openAccessibilityButton
                         .padding(.top, 6)
@@ -1806,17 +1800,11 @@ private struct NyxelShortcutsSheet: View {
             .strokeBorder(NyxelHomeGlass.edge(), lineWidth: 1).allowsHitTesting(false)
     }
 
-    private func addShortcutButton(title: String, icon: String, isClean: Bool) -> some View {
+    private func iCloudShortcutButton(title: String, icon: String, url: String) -> some View {
         Button {
             HapticsService.medium()
-            guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                  let root = scene.keyWindow?.rootViewController else { return }
-            var top = root
-            while let p = top.presentedViewController { top = p }
-            if isClean {
-                NyxelShortcutExporter.exportLimpiar(from: top)
-            } else {
-                NyxelShortcutExporter.exportInyectar(from: top)
+            if let u = URL(string: url) {
+                UIApplication.shared.open(u, options: [:], completionHandler: nil)
             }
         } label: {
             HStack(spacing: 10) {
@@ -1824,7 +1812,7 @@ private struct NyxelShortcutsSheet: View {
                 Text(title).font(.system(size: 13, weight: .heavy, design: .rounded))
                 Spacer()
                 Image(systemName: "plus.circle.fill").font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.9))
+                    .foregroundStyle(NyxelPalette.accent)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
