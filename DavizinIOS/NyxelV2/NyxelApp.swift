@@ -158,6 +158,10 @@ struct NyxelApp: View {
         .onReceive(bridge.$isLoggedIn) { loggedIn in
             if loggedIn && step != .home {
                 step = .home
+            } else if !loggedIn && step == .home {
+                // Cierre de sesión (manual o por inactividad en 2º plano):
+                // volvemos a la pantalla de licencia para forzar re-login.
+                step = .license
             }
         }
     }

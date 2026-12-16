@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LocalAuthentication
 
 /// Puente entre la UI NyxelV2 (SwiftUI) y los servicios reales de inyeccion.
@@ -26,6 +27,14 @@ final class NyxelV2Bridge: ObservableObject {
     private var countdownTimer: Timer?
     private var operationInFlight = false
 
+    /// Control anti-trampa de segundo plano: si la app pasa más de este tiempo
+    /// en background, al volver se cierra la sesión y se obliga a re-loguear
+    /// (lo que revalida la key contra el servidor). Así nadie sigue inyectando
+    /// con una key ya vencida sólo por dejar la app abierta en 2º plano.
+    private static let maxBackgroundSeconds: TimeInterval = 600
+    private var backgroundedAt: Date?
+    private var lifecycleObservers: [NSObjectProtocol] = []
+
     private init() {
         if let g = UserDefaults.standard.string(forKey: "dz_last_game"),
            let game = DavizinGame(rawValue: g) {
@@ -35,6 +44,30 @@ final class NyxelV2Bridge: ObservableObject {
             selectedMode = DavizinModeCatalog.mode(id: m)
         }
         attemptAutoLogin()
+        registerBackgroundWatchdog()
+    }
+
+    /// Observa el ciclo de vida de la app para aplicar el cierre de sesión por
+    /// inactividad en segundo plano. Se mide por reloj de pared (comparando
+    /// timestamps) porque iOS suspende los Timer mientras la app está en
+    /// background; por eso la verificación se hace al volver a primer plano.
+    private func registerBackgroundWatchdog() {
+        let nc = NotificationCenter.default
+        let bg = nc.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                object: nil, queue: .main) { [weak self] _ in
+            self?.backgroundedAt = Date()
+        }
+        let fg = nc.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            defer { self.backgroundedAt = nil }
+            guard self.isLoggedIn, let since = self.backgroundedAt else { return }
+            if Date().timeIntervalSince(since) >= Self.maxBackgroundSeconds {
+                NyxelActivityLog.record("V2Bridge: sesión cerrada por inactividad en segundo plano (>10 min)")
+                self.logout()
+            }
+        }
+        lifecycleObservers = [bg, fg]
     }
 
     private func attemptAutoLogin() {
@@ -218,10 +251,46 @@ final class NyxelV2Bridge: ObservableObject {
             return
         }
 
+        // Candado de inyección anti-crackeo (acotado, NO mira jailbreak).
+        // Si alguien está instrumentando el proceso en caliente (debugger /
+        // Frida / DYLD_INSERT) para quitar el check de key, degradamos con un
+        // error genérico que no delata qué lo disparó.
+        guard !NyxelAntiTamper.inspectForInjection().isSuspect else {
+            operationState = .failed("No se pudo iniciar la operación.")
+            completion(false, "No se pudo iniciar la operación.")
+            return
+        }
+
         operationInFlight = true
         operationState = .injecting
 
-        authenticateForInjection { [weak self] allowed in
+        // Revalidar SIEMPRE la key contra el servidor justo antes de inyectar.
+        // Evita que una key ya vencida/revocada/pausada siga inyectando sólo
+        // por tener la app abierta o en segundo plano. Un fallo de red también
+        // bloquea la inyección (sin cerrar sesión): sin servidor no se inyecta.
+        KeyValidator.validate(key: sessionKey) { [weak self] vOk, vMsg, vRemaining, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let approved = (KeyValidator.lastUdidStatus == "approved")
+                if KeyValidator.maintenanceOn || !vOk || vRemaining <= 0 || !approved {
+                    self.operationInFlight = false
+                    let m: String
+                    if KeyValidator.maintenanceOn {
+                        m = KeyValidator.maintenanceMessage.isEmpty
+                            ? "Nyxel está en mantenimiento. Tu tiempo no corre."
+                            : KeyValidator.maintenanceMessage
+                    } else if !approved {
+                        m = "Tu dispositivo ya no está aprobado por tu vendedor."
+                    } else {
+                        m = (vMsg.isEmpty ? "Tu key ya no es válida o se agotó." : vMsg)
+                    }
+                    self.operationState = .failed(m)
+                    completion(false, m)
+                    return
+                }
+                self.remainingSeconds = vRemaining
+
+                self.authenticateForInjection { [weak self] allowed in
             guard let self else { return }
             guard allowed else {
                 self.operationInFlight = false
@@ -349,6 +418,8 @@ final class NyxelV2Bridge: ObservableObject {
                         }
                     }
                 }
+            }
+        }
             }
         }
     }

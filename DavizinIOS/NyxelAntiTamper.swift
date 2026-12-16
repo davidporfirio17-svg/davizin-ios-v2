@@ -32,6 +32,23 @@ enum NyxelAntiTamper {
         return .pass
     }
 
+    /// Chequeo ACOTADO para el momento de inyección. Sólo mira señales de que
+    /// el proceso está siendo instrumentado AHORA MISMO para romper el check
+    /// (debugger adjunto, Frida activo, inyección dinámica vía DYLD).
+    ///
+    /// A propósito NO mira indicadores de jailbreak (MobileSubstrate, ellekit,
+    /// /var/lib/dpkg, etc.) ni puertos de excepción: muchos clientes legítimos
+    /// usan dispositivos con jailbreak o IPAs sideloaded y bloquearlos sería
+    /// un error grave. El objetivo del candado de inyección es frenar el
+    /// crackeo en caliente, no castigar al cliente honesto.
+    static func inspectForInjection() -> Verdict {
+        if isBeingDebugged() { return .suspect("DBG-001") }
+        if hasFridaSignature() { return .suspect("DBG-002") }
+        if hasDyldInsertLibraries() { return .suspect("DBG-004") }
+        if hasFridaNamedPipe() { return .suspect("DBG-005") }
+        return .pass
+    }
+
     /// Llama a `ptrace(PT_DENY_ATTACH)` para que iOS no permita engancharle un
     /// debugger. Debe llamarse LO ANTES POSIBLE en el ciclo de vida del app
     /// (dentro de `AppDelegate.application(_:didFinishLaunchingWithOptions:)`).
