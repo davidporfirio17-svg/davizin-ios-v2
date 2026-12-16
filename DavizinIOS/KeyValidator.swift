@@ -388,7 +388,15 @@ class KeyValidator {
                         // df no la parsea y devuelve SESSION_EXPIRED en todas
                         // las descargas siguientes.
                         currentSessionToken = resp.data?.session_token
-                        currentTier = resp.data?.tier ?? "basic"
+                        // Si el tier cambió (ej. el admin la pasó de Davizin a
+                        // Basic), refrescamos el catálogo de holos para que
+                        // desaparezcan al instante, no solo al re-loguear.
+                        let _newTier = resp.data?.tier ?? "basic"
+                        let _tierChanged = (_newTier != currentTier)
+                        currentTier = _newTier
+                        if _tierChanged {
+                            DispatchQueue.main.async { NyxelV2Bridge.shared.modesVersion += 1 }
+                        }
                         lastUdidStatus = resp.data?.udid_status ?? ""
                         // Datos reales de la sesión para la pantalla "Cuenta".
                         keyMasked = resp.data?.key_masked

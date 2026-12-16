@@ -60,12 +60,17 @@ final class NyxelV2Bridge: ObservableObject {
         let fg = nc.addObserver(forName: UIApplication.willEnterForegroundNotification,
                                 object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            defer { self.backgroundedAt = nil }
-            guard self.isLoggedIn, let since = self.backgroundedAt else { return }
-            if Date().timeIntervalSince(since) >= Self.maxBackgroundSeconds {
+            let since = self.backgroundedAt
+            self.backgroundedAt = nil
+            guard self.isLoggedIn else { return }
+            if let since, Date().timeIntervalSince(since) >= Self.maxBackgroundSeconds {
                 NyxelActivityLog.record("V2Bridge: sesión cerrada por inactividad en segundo plano (>10 min)")
                 self.logout()
+                return
             }
+            // Volvió dentro del límite: re-validar para refrescar tier/holos/tiempo
+            // (ej. si el admin cambió la key de Davizin a Basic mientras no estaba).
+            self.refreshSession()
         }
         lifecycleObservers = [bg, fg]
     }
