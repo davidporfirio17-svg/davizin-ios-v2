@@ -198,7 +198,16 @@ class KeyValidator {
     }
 
     static func getAppBuild() -> String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        // El número REAL de build lo inyecta el workflow de GitHub Actions en
+        // NyxelBuildNumber (ej. "1120"). ESTE es el que el servidor usa para
+        // bloquear IPAs viejas (minBuild / whitelist). CFBundleVersion es fijo
+        // (5) en todos los IPAs, así que no sirve para distinguir builds; solo
+        // se usa como respaldo en compilaciones locales/dev.
+        if let n = Bundle.main.object(forInfoDictionaryKey: "NyxelBuildNumber") as? String,
+           !n.isEmpty, n != "dev", n != "local" {
+            return n
+        }
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     }
 
     /// Añade identidad de instalación, build y sesión a cada solicitud sensible.
