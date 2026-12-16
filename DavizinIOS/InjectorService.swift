@@ -82,6 +82,42 @@ private func activePathKey(for game: DavizinGame) -> String {
     return game == .freeFireMax ? "dz_active_path_max" : "dz_active_path_normal"
 }
 
+// Lista de TODOS los archivos inyectados por juego (modo + holograma + lo que
+// quede de sesiones no limpiadas). Antes la limpieza solo seguía una ruta
+// (activePathKey), por eso el holograma —que es un SEGUNDO archivo— quedaba
+// sin restaurar aunque la app dijera "sesión limpia". Esta lista permite que
+// LIMPIAR restaure cada archivo con su propio respaldo.
+private struct InjectedEntry: Codable { let rel: String; let missing: Bool }
+
+private func injectedListKey(for game: DavizinGame) -> String {
+    return game == .freeFireMax ? "dz_injected_list_max" : "dz_injected_list_normal"
+}
+
+private func loadInjectedList(for game: DavizinGame) -> [InjectedEntry] {
+    guard let data = UserDefaults.standard.data(forKey: injectedListKey(for: game)),
+          let arr = try? JSONDecoder().decode([InjectedEntry].self, from: data) else { return [] }
+    return arr
+}
+
+private func saveInjectedList(_ list: [InjectedEntry], for game: DavizinGame) {
+    if list.isEmpty {
+        UserDefaults.standard.removeObject(forKey: injectedListKey(for: game))
+        return
+    }
+    if let data = try? JSONEncoder().encode(list) {
+        UserDefaults.standard.set(data, forKey: injectedListKey(for: game))
+    }
+}
+
+// Agrega (o actualiza, sin duplicar) una ruta inyectada a la lista del juego.
+private func recordInjected(rel: String, missing: Bool, for game: DavizinGame) {
+    guard isSafeRelativePath(rel) else { return }
+    var list = loadInjectedList(for: game)
+    list.removeAll { $0.rel == rel }
+    list.append(InjectedEntry(rel: rel, missing: missing))
+    saveInjectedList(list, for: game)
+}
+
 private func originalMissingKey(for game: DavizinGame) -> String {
     return game == .freeFireMax ? "dz_original_missing_max" : "dz_original_missing_normal"
 }
@@ -817,6 +853,9 @@ class InjectorService {
         UserDefaults.standard.set(activeRel, forKey: activePathKey(for: game))
         UserDefaults.standard.set(originalWasMissing, forKey: originalMissingKey(for: game))
         UserDefaults.standard.set(false, forKey: restoreCompletedKey(for: game))
+        // Deja constancia de ESTE archivo para que LIMPIAR lo restaure aunque
+        // luego se inyecte otro (p. ej. el holograma como segundo pase).
+        recordInjected(rel: activeRel, missing: originalWasMissing, for: game)
         NyxelCleanupFlow.markInjectionWriteStarted(for: game)
 
         NyxelActivityLog.record("Aplicando configuración...")
@@ -913,21 +952,62 @@ class InjectorService {
                 message: "No se pudo acceder al juego. Verifica que esté instalado.")
         }
 
-        let activeRel = UserDefaults.standard.string(forKey: activePathKey(for: game)).flatMap { isSafeRelativePath($0) ? $0 : nil } ?? legacyDestPathRel(for: game)
-        let destPath   = container + "/" + activeRel
-        let backupRel = disguisedBackupPath(for: activeRel)
+        // Restaura TODOS los archivos que esta IPA inyectó para este juego
+        // (modo + holograma + lo que quedara de sesiones no limpiadas). Antes
+        // solo se seguía una ruta (activePathKey), por eso el holograma —un
+        // SEGUNDO archivo— quedaba puesto aunque dijera "sesión limpia".
+        var targets = loadInjectedList(for: game)
+        if let legacyActive = UserDefaults.standard.string(forKey: activePathKey(for: game)).flatMap({ isSafeRelativePath($0) ? $0 : nil }),
+           !targets.contains(where: { $0.rel == legacyActive }) {
+            targets.append(InjectedEntry(rel: legacyActive, missing: UserDefaults.standard.bool(forKey: originalMissingKey(for: game))))
+        }
+        if targets.isEmpty {
+            targets = [InjectedEntry(rel: legacyDestPathRel(for: game), missing: UserDefaults.standard.bool(forKey: originalMissingKey(for: game)))]
+        }
+
+        var remaining: [InjectedEntry] = []
+        var firstError: String?
+        for t in targets {
+            let r = Self.restoreOne(game: game, rel: t.rel, assumeMissing: t.missing, container: container, bundleID: bundleID, fm: fm)
+            if r.ok {
+                NyxelActivityLog.record("Limpieza: restaurado \(t.rel)")
+            } else {
+                remaining.append(t)
+                if firstError == nil { firstError = r.message }
+                NyxelActivityLog.record("Limpieza: falló \(t.rel) — \(r.message)")
+            }
+        }
+
+        if remaining.isEmpty {
+            saveInjectedList([], for: game)
+            UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
+            UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
+            NyxelActivityLog.record("Limpieza completa: \(targets.count) archivo(s)")
+            return InjectorResult(success: true, message: "Sesión limpia. Puedes volver a abrir el juego.")
+        }
+        saveInjectedList(remaining, for: game)
+        return InjectorResult(success: false,
+            message: firstError ?? "No se encontró un respaldo para restaurar. Reinstala el juego si es necesario.")
+    }
+
+    /// Restaura UN archivo inyectado a su original (o lo borra si el original
+    /// faltaba). Núcleo reutilizable por uninject() para cada ruta de la sesión
+    /// (modo y holograma tienen rutas distintas, cada una con su respaldo).
+    private static func restoreOne(game: DavizinGame, rel: String, assumeMissing: Bool, container: String, bundleID: String, fm: FileManager) -> (ok: Bool, message: String) {
+        let destPath = container + "/" + rel
+        let backupRel = disguisedBackupPath(for: rel)
         let backupURL: URL
         do {
-            backupURL = try localRestoreBackupURL(for: game, relativePath: activeRel)
+            backupURL = try localRestoreBackupURL(for: game, relativePath: rel)
         } catch {
-            return InjectorResult(success: false, message: "No se pudo acceder al respaldo de seguridad.")
+            return (false, "No se pudo acceder al respaldo de seguridad.")
         }
 
         var backupData: Data?
         var cameFromLegacyRemoteBackup = false
         if fm.fileExists(atPath: backupURL.path) {
             guard let localData = try? Data(contentsOf: backupURL), !localData.isEmpty else {
-                return InjectorResult(success: false, message: "El respaldo está dañado o vacío. Reinstala el juego para restaurar.")
+                return (false, "El respaldo está dañado o vacío. Reinstala el juego para restaurar.")
             }
             backupData = localData
         } else if let legacyData = readFromContainer(relPath: backupRel, container: container, bundleID: bundleID), !legacyData.isEmpty {
@@ -935,51 +1015,34 @@ class InjectorService {
                 try saveLocalRestoreBackup(legacyData, to: backupURL)
                 backupData = legacyData
                 cameFromLegacyRemoteBackup = true
-                NyxelActivityLog.record("Respaldo heredado migrado antes de restaurar")
+                NyxelActivityLog.record("Respaldo heredado migrado antes de restaurar (\(rel))")
             } catch {
-                return InjectorResult(success: false, message: "No se pudo preparar el respaldo para restaurar.")
+                return (false, "No se pudo preparar el respaldo para restaurar.")
             }
         }
 
         if let original = backupData {
-            if let error = writeToContainer(original, relPath: activeRel, container: container, bundleID: bundleID) {
-                return InjectorResult(success: false,
-                    message: "No se pudo restaurar el archivo original. Intenta limpiar de nuevo.")
+            if writeToContainer(original, relPath: rel, container: container, bundleID: bundleID) != nil {
+                return (false, "No se pudo restaurar el archivo original. Intenta limpiar de nuevo.")
             }
-            guard let restored = readFromContainer(relPath: activeRel, container: container, bundleID: bundleID), restored == original else {
-                NyxelActivityLog.record("Limpieza no confirmada: verificación fallida")
-                return InjectorResult(success: false, message: "La restauración no se pudo verificar. El respaldo se conserva; intenta limpiar de nuevo.")
+            guard let restored = readFromContainer(relPath: rel, container: container, bundleID: bundleID), restored == original else {
+                return (false, "La restauración no se pudo verificar. El respaldo se conserva; intenta limpiar de nuevo.")
             }
-
             UserDefaults.standard.set(restoreDigest(original), forKey: restoreDigestKey(for: game))
-            UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
-            UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
             do {
                 try fm.removeItem(at: backupURL)
             } catch {
-                return InjectorResult(success: false, message: "Archivo restaurado, pero no se pudo completar la limpieza del respaldo.")
+                return (false, "Archivo restaurado, pero no se pudo completar la limpieza del respaldo.")
             }
-
-            var message = "Sesión limpia. Puedes volver a abrir el juego."
-            if cameFromLegacyRemoteBackup && !removeLegacyRemoteBackupIfAccessible(container: container, relativePath: backupRel) {
-                message += " Se conservó una copia de respaldo adicional."
-                NyxelActivityLog.record("Restauración completa; copia heredada conservada")
+            if cameFromLegacyRemoteBackup {
+                _ = removeLegacyRemoteBackupIfAccessible(container: container, relativePath: backupRel)
             }
-            return InjectorResult(success: true, message: message)
+            return (true, "ok")
         }
 
-        let expectedDigest = UserDefaults.standard.string(forKey: restoreDigestKey(for: game))
-        if UserDefaults.standard.bool(forKey: restoreCompletedKey(for: game)),
-           let expectedDigest,
-           let current = readFromContainer(relPath: activeRel, container: container, bundleID: bundleID),
-           restoreDigest(current) == expectedDigest {
-            UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
-            return InjectorResult(success: true, message: "Sesión ya limpia. Puedes abrir el juego.")
-        }
-
-        if UserDefaults.standard.bool(forKey: originalMissingKey(for: game)) {
-            // iOS 27+: NO exigimos pairing. Usamos DavizinGrantContainerAccess
-            // igual que inject/read para borrar el archivo que se agregó.
+        // Sin respaldo: si el original faltaba (slot fresco), basta con borrar
+        // el archivo que agregamos.
+        if assumeMissing {
             let parentPath = (destPath as NSString).deletingLastPathComponent
             let rootGrant = DavizinGrantContainerAccess(container)
             let parentGrant = DavizinGrantContainerAccess(parentPath)
@@ -991,23 +1054,29 @@ class InjectorService {
             }
             let anyGrant = [rootGrant, parentGrant, fileGrant].contains(where: { $0 >= 0 })
             if NyxelDeviceInfo.versionTuple.major >= 26 && !anyGrant {
-                return InjectorResult(success: false, message: "No se pudo acceder al juego para completar la limpieza.")
+                return (false, "No se pudo acceder al juego para completar la limpieza.")
             }
             do {
                 if fm.fileExists(atPath: destPath) { try fm.removeItem(atPath: destPath) }
                 guard !fm.fileExists(atPath: destPath) else {
-                    return InjectorResult(success: false, message: "No se pudo completar la limpieza. Intenta de nuevo.")
+                    return (false, "No se pudo completar la limpieza. Intenta de nuevo.")
                 }
-                UserDefaults.standard.set(true, forKey: restoreCompletedKey(for: game))
-                UserDefaults.standard.set(false, forKey: originalMissingKey(for: game))
-                return InjectorResult(success: true, message: "Sesión limpia. Puedes volver a abrir el juego.")
+                return (true, "ok")
             } catch {
-                return InjectorResult(success: false, message: "No se pudo completar la limpieza. Intenta de nuevo.")
+                return (false, "No se pudo completar la limpieza. Intenta de nuevo.")
             }
         }
 
-        return InjectorResult(success: false,
-            message: "No se encontró un respaldo para restaurar. Reinstala el juego si es necesario.")
+        // Sin respaldo y el original no faltaba: si ya no hay archivo, está
+        // limpio; si el digest coincide con el de "ya restaurado", también.
+        if !fm.fileExists(atPath: destPath) { return (true, "ok") }
+        if UserDefaults.standard.bool(forKey: restoreCompletedKey(for: game)),
+           let expectedDigest = UserDefaults.standard.string(forKey: restoreDigestKey(for: game)),
+           let current = readFromContainer(relPath: rel, container: container, bundleID: bundleID),
+           restoreDigest(current) == expectedDigest {
+            return (true, "ok")
+        }
+        return (false, "No se encontró un respaldo para restaurar (\(rel)).")
     }
 
     /// Resultado del chequeo de compatibilidad del dispositivo.
