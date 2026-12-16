@@ -112,6 +112,25 @@ struct NyxelApp: View {
                         }
                     }
                 )
+                // Auto-recheck silencioso: apagar el mantenimiento vive en
+                // Cloudflare KV y puede tardar hasta ~medio minuto en propagarse.
+                // Mientras siga la pantalla, revalidamos solos cada 5s y entramos
+                // en cuanto el servidor lo apaga — sin que el usuario le pique.
+                // La tarea se cancela sola al desaparecer la pantalla.
+                .task(id: bridge.isMaintenance) {
+                    let k = !license.isEmpty ? license : bridge.sessionKey
+                    guard !k.isEmpty else { return }
+                    while !Task.isCancelled && bridge.isMaintenance {
+                        try? await Task.sleep(nanoseconds: 5_000_000_000)
+                        if Task.isCancelled || !bridge.isMaintenance { break }
+                        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                            bridge.login(key: k) { success, _ in
+                                if success { step = .home }
+                                cont.resume()
+                            }
+                        }
+                    }
+                }
             } else if step == .home {
                 NyxelHome(onLogout: {
                     bridge.logout()
