@@ -148,6 +148,9 @@ final class NyxelV2Bridge: ObservableObject {
     /// cerrar sesión. Usado por el menú "Actualizar datos".
     @Published var isRefreshing: Bool = false
     private var lastRefreshAt: Date = .distantPast
+    /// Token de generación del auto-refresco. Cada refresh nuevo (o un logout)
+    /// lo incrementa y así cualquier sondeo en vuelo se autocancela.
+    private var refreshGeneration: Int = 0
     func refreshSession() {
         guard !sessionKey.isEmpty else { return }
         // Debounce: ignorar taps dobles si ya hay uno en curso o si hace
@@ -156,6 +159,9 @@ final class NyxelV2Bridge: ObservableObject {
         if Date().timeIntervalSince(lastRefreshAt) < 2.0 { return }
         lastRefreshAt = Date()
         isRefreshing = true
+        refreshGeneration &+= 1
+        let gen = refreshGeneration
+        let tierAtTap = KeyValidator.currentTier
         NyxelLogStore.shared.append(.info, "Actualizar datos · refrescando catálogo")
         KeyValidator.validate(key: sessionKey) { [weak self] success, message, remaining, _ in
             DispatchQueue.main.async {
@@ -167,6 +173,14 @@ final class NyxelV2Bridge: ObservableObject {
                     let fileCount = KeyValidator.cachedFiles.count
                     let modeCount = DavizinModeCatalog.enabledModes(for: self.selectedGame).count
                     NyxelLogStore.shared.append(.info, "Catálogo actualizado · \(modeCount) modos · \(fileCount) archivos · \(remaining)s")
+                    // Auto-refresco silencioso: el cambio de tier vive en
+                    // Cloudflare KV, que puede tardar hasta ~medio minuto en
+                    // propagarse. En vez de que el usuario tenga que picarle
+                    // varias veces, seguimos revalidando solos por ~36s hasta
+                    // que el servidor entregue el tier nuevo. KeyValidator sube
+                    // modesVersion y refresca los holos en cuanto lo detecta.
+                    // Sin spinner: el usuario no ve nada, solo se resuelve solo.
+                    self.pollForTierPropagation(generation: gen, tierAtTap: tierAtTap, attemptsLeft: 9)
                 } else {
                     NyxelLogStore.shared.append(.warn, "No se pudo actualizar: \(message ?? "error")")
                 }
@@ -174,7 +188,37 @@ final class NyxelV2Bridge: ObservableObject {
         }
     }
 
+    /// Re-valida en segundo plano a intervalos para atrapar la propagación
+    /// tardía del tier en KV. Solo un validate EXITOSO con un tier distinto al
+    /// del momento del tap detiene el sondeo; un fallo transitorio de red no
+    /// cuenta como cambio (sigue sondeando). Se autocancela si llega un refresh
+    /// más nuevo (cambia refreshGeneration) o si la sesión se cerró.
+    private func pollForTierPropagation(generation gen: Int, tierAtTap: String, attemptsLeft: Int) {
+        guard attemptsLeft > 0, !sessionKey.isEmpty, isLoggedIn else { return }
+        // El primer validate ya pudo verlo (propagación rápida): nada que hacer.
+        if KeyValidator.currentTier != tierAtTap { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+            guard let self, gen == self.refreshGeneration, self.isLoggedIn, !self.sessionKey.isEmpty else { return }
+            KeyValidator.validate(key: self.sessionKey) { [weak self] success, _, remaining, _ in
+                DispatchQueue.main.async {
+                    guard let self, gen == self.refreshGeneration, self.isLoggedIn else { return }
+                    if success && remaining > 0 {
+                        self.remainingSeconds = remaining
+                        if KeyValidator.currentTier != tierAtTap {
+                            // Propagó: KeyValidator ya subió modesVersion → holos
+                            // actualizados. Fin del sondeo.
+                            NyxelLogStore.shared.append(.info, "Auto-refresco · tier propagó \(tierAtTap) → \(KeyValidator.currentTier)")
+                            return
+                        }
+                    }
+                    self.pollForTierPropagation(generation: gen, tierAtTap: tierAtTap, attemptsLeft: attemptsLeft - 1)
+                }
+            }
+        }
+    }
+
     func logout() {
+        refreshGeneration &+= 1  // cancela cualquier auto-refresco en vuelo
         countdownTimer?.invalidate()
         countdownTimer = nil
         sessionKey = ""
