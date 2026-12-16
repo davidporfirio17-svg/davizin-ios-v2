@@ -23,6 +23,8 @@ struct KeyData: Codable {
     let expires_at: Int64?
     let remaining_seconds: Int?
     let udid_status: String?
+    let maintenance: Bool?
+    let maintenance_message: String?
     let server_time: Int64?
     let notice: KeyNotice?
     let whatsapp: String?
@@ -111,6 +113,8 @@ class KeyValidator {
     /// No se persiste en UserDefaults: debe desaparecer al cerrar la app.
     private(set) static var currentSessionToken: String?
     private(set) static var currentTier: String = "basic"
+    private(set) static var maintenanceOn: Bool = false
+    private(set) static var maintenanceMessage: String = ""
     private(set) static var lastCountryCode: String?
     private(set) static var lastValidationWasVersionUnavailable = false
     static var cachedFiles: [KeyFileInfo] = []
@@ -118,6 +122,8 @@ class KeyValidator {
     static func clearSession() {
         currentSessionToken = nil
         currentTier = "basic"
+        maintenanceOn = false
+        maintenanceMessage = ""
         lastCountryCode = nil
         lastValidationWasVersionUnavailable = false
         cachedFiles = []
@@ -362,11 +368,15 @@ class KeyValidator {
                         // las descargas siguientes.
                         currentSessionToken = resp.data?.session_token
                         currentTier = resp.data?.tier ?? "basic"
+                        maintenanceOn = resp.data?.maintenance ?? false
+                        maintenanceMessage = resp.data?.maintenance_message ?? resp.message ?? ""
                         NyxelRemoteConfigStore.recordAccepted()
                         NyxelActivityLog.record("KV: login exitoso — \(rem)s restantes, tier=\(currentTier), udid=\(resp.data?.udid_status ?? "?"), modos=\(resp.data?.modes?.count ?? 0)")
                     } else {
                         currentSessionToken = nil
                         currentTier = "basic"
+                        maintenanceOn = false
+                        maintenanceMessage = ""
                         NyxelActivityLog.record("KV: login rechazado — code=\(resp.error_code ?? "nil")")
                     }
 

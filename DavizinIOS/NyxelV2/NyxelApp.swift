@@ -4,6 +4,63 @@ import SwiftUI
 // BlackGlass en todo: nada de cyan en botones ni en inputs. Mismo lenguaje
 // visual que NyxelHome.
 
+// Pantalla de candado cuando el servidor está en mantenimiento.
+// Deja al cliente ya registrado (key + UDID) pero bloquea el uso hasta que
+// el admin quite el mantenimiento desde el panel.
+struct NyxelMaintenanceLockView: View {
+    let message: String
+    var isRetrying: Bool
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Spacer()
+            ZStack {
+                Circle()
+                    .fill(Color.white.opacity(0.06))
+                    .frame(width: 124, height: 124)
+                Circle()
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    .frame(width: 124, height: 124)
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 52, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            Text("Nyxel en mantenimiento")
+                .font(.system(size: 22, weight: .heavy))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            Text(message.isEmpty ? "Estamos actualizando. Vuelve en un rato — tu tiempo no corre." : message)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(NyxelPalette.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 32)
+            Button(action: onRetry) {
+                HStack(spacing: 8) {
+                    if isRetrying {
+                        ProgressView().tint(.black)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    Text(isRetrying ? "Comprobando..." : "Reintentar")
+                }
+                .font(.system(size: 15, weight: .bold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(Color.white)
+                .foregroundStyle(.black)
+                .clipShape(Capsule())
+            }
+            .disabled(isRetrying)
+            .padding(.horizontal, 48)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 20)
+    }
+}
+
 struct NyxelApp: View {
     enum Step: Int, CaseIterable {
         case license = 0
@@ -41,7 +98,21 @@ struct NyxelApp: View {
         ZStack {
             NyxelAppBlackGlassBackground()
 
-            if step == .home {
+            if bridge.isMaintenance {
+                NyxelMaintenanceLockView(
+                    message: bridge.maintenanceMessage,
+                    isRetrying: isValidating,
+                    onRetry: {
+                        let k = !license.isEmpty ? license : bridge.sessionKey
+                        guard !k.isEmpty else { return }
+                        isValidating = true
+                        bridge.login(key: k) { success, _ in
+                            isValidating = false
+                            if success { step = .home }
+                        }
+                    }
+                )
+            } else if step == .home {
                 NyxelHome(onLogout: {
                     bridge.logout()
                     license = ""

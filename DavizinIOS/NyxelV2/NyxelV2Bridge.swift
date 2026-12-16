@@ -10,6 +10,8 @@ final class NyxelV2Bridge: ObservableObject {
     @Published var sessionHWID: String = ""
     @Published var remainingSeconds: Int = 0
     @Published var isLoggedIn: Bool = false
+    @Published var isMaintenance: Bool = false
+    @Published var maintenanceMessage: String = ""
     @Published var selectedGame: DavizinGame = .freeFireMax
     @Published var selectedMode: DavizinMode?
     /// Holograma elegido en la ruleta del visor. Vive aquí para que cualquier
@@ -60,6 +62,14 @@ final class NyxelV2Bridge: ObservableObject {
         KeyValidator.validate(key: upperKey) { [weak self] success, message, remaining, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
+                if KeyValidator.maintenanceOn {
+                    self.isMaintenance = true
+                    self.maintenanceMessage = KeyValidator.maintenanceMessage.isEmpty ? "Nyxel está en mantenimiento. Vuelve en un rato — tu tiempo no corre." : KeyValidator.maintenanceMessage
+                    NyxelLogStore.shared.append(.warn, "Mantenimiento · \(self.maintenanceMessage)")
+                    completion(false, nil)
+                    return
+                }
+                self.isMaintenance = false
                 if success && remaining > 0 {
                     self.sessionKey = upperKey
                     self.sessionHWID = KeyValidator.getDeviceHWID()
