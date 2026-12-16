@@ -21,6 +21,7 @@ struct NyxelHome: View {
 
     @State private var activeTab: HomeTab = .inicio
     @ObservedObject private var theme = NyxelTheme.shared
+    @ObservedObject private var bridge = NyxelV2Bridge.shared
 
     enum HomeTab: String, CaseIterable, Identifiable {
         case inicio, cuenta
@@ -78,6 +79,17 @@ struct NyxelHome: View {
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .zIndex(10)
+            }
+
+            if let notice = bridge.pendingNotice,
+               ((notice.body ?? "").isEmpty == false || (notice.title ?? "").isEmpty == false) {
+                NyxelNoticeOverlay(
+                    title: (notice.title ?? "").isEmpty ? "Aviso" : (notice.title ?? "Aviso"),
+                    body: notice.body ?? "",
+                    onClose: { withAnimation(.easeInOut(duration: 0.2)) { bridge.dismissNotice() } }
+                )
+                .transition(.opacity)
+                .zIndex(30)
             }
         }
         .sheet(isPresented: $showSettings) {
@@ -1945,6 +1957,70 @@ private struct NyxelShortcutsSheet: View {
 }
 
 // MARK: - Glass toast (aviso superior)
+
+// Anuncio modal glass: aparece al entrar con la key, antes de los modos.
+// El texto viene del Worker (panel web → "Anuncio en la app").
+private struct NyxelNoticeOverlay: View {
+    let title: String
+    let message: String
+    var onClose: () -> Void = {}
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.72)
+                .ignoresSafeArea()
+                .onTapGesture { onClose() }
+            VStack(spacing: 14) {
+                Text("◉ AVISO")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(NyxelPalette.accent)
+                Text(title)
+                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !message.isEmpty {
+                    Text(message)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.white.opacity(0.72))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button(action: onClose) {
+                    Text("Continuar")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(NyxelPalette.accent)
+                        )
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+            .padding(22)
+            .frame(maxWidth: 340)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(NyxelHomeGlass.fill())
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: .center))
+                    .blendMode(.plusLighter).allowsHitTesting(false)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(NyxelPalette.accent.opacity(0.45), lineWidth: 0.8).allowsHitTesting(false)
+            )
+            .shadow(color: .black.opacity(0.85), radius: 26, x: 0, y: 14)
+            .padding(.horizontal, 28)
+        }
+    }
+}
 
 private struct NyxelGlassToast: View {
     let icon: String

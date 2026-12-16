@@ -121,6 +121,9 @@ class KeyValidator {
     /// "pending", "rejected"…). Si ya viene "approved" el wizard salta el
     /// paso UDID: el dispositivo ya está registrado en el Worker.
     private(set) static var lastUdidStatus: String = ""
+    /// Último anuncio activo devuelto por el Worker en la validación (o nil).
+    /// La UI lo muestra como tarjeta glass al entrar con la key.
+    private(set) static var lastNotice: KeyNotice?
     static var cachedFiles: [KeyFileInfo] = []
 
     /// Datos REALES de la sesión actual, para la pantalla "Cuenta". Se llenan
@@ -439,6 +442,7 @@ class KeyValidator {
                     } else {
                         displayMessage = userFriendlyMessage(errorCode: resp.error_code, workerMessage: resp.message)
                     }
+                    if resp.success { KeyValidator.lastNotice = resp.data?.notice }
                     let noticeText: String? = resp.data?.notice?.body
                     completion(resp.success, displayMessage, rem, noticeText)
                 } catch {

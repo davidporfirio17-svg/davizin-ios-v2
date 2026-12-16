@@ -22,6 +22,11 @@ final class NyxelV2Bridge: ObservableObject {
     @Published var isInjected: Bool = false
     @Published var modesVersion: Int = 0
     @Published var isAutoLogging: Bool = false
+    /// Anuncio activo a mostrar (tarjeta glass) justo tras entrar con la key.
+    /// Se limpia al cerrarlo. Solo se setea en login manual, no en refresh.
+    @Published var pendingNotice: KeyNotice?
+
+    func dismissNotice() { pendingNotice = nil }
 
     private static let savedKeyUD = "dz_session_key"
     private var countdownTimer: Timer?
@@ -129,6 +134,13 @@ final class NyxelV2Bridge: ObservableObject {
                         NyxelLogStore.shared.append(.warn, "Worker no envió archivos — verifica el catálogo")
                     }
                     self.modesVersion += 1
+                    // Anuncio glass: si el Worker devolvió un aviso activo, lo
+                    // dejamos pendiente para que NyxelHome lo muestre al entrar,
+                    // antes de los modos. Solo en login manual (no en refresh).
+                    if let n = KeyValidator.lastNotice,
+                       ((n.body ?? "").isEmpty == false || (n.title ?? "").isEmpty == false) {
+                        self.pendingNotice = n
+                    }
                     completion(true, nil)
                 } else {
                     let errMsg: String
