@@ -117,6 +117,10 @@ class KeyValidator {
     private(set) static var maintenanceMessage: String = ""
     private(set) static var lastCountryCode: String?
     private(set) static var lastValidationWasVersionUnavailable = false
+    /// Estado del dispositivo que devolvió el último login ("approved",
+    /// "pending", "rejected"…). Si ya viene "approved" el wizard salta el
+    /// paso UDID: el dispositivo ya está registrado en el Worker.
+    private(set) static var lastUdidStatus: String = ""
     static var cachedFiles: [KeyFileInfo] = []
 
     static func clearSession() {
@@ -126,6 +130,7 @@ class KeyValidator {
         maintenanceMessage = ""
         lastCountryCode = nil
         lastValidationWasVersionUnavailable = false
+        lastUdidStatus = ""
         cachedFiles = []
     }
 
@@ -368,6 +373,7 @@ class KeyValidator {
                         // las descargas siguientes.
                         currentSessionToken = resp.data?.session_token
                         currentTier = resp.data?.tier ?? "basic"
+                        lastUdidStatus = resp.data?.udid_status ?? ""
                         maintenanceOn = resp.data?.maintenance ?? false
                         maintenanceMessage = resp.data?.maintenance_message ?? resp.message ?? ""
                         NyxelRemoteConfigStore.recordAccepted()
@@ -375,6 +381,7 @@ class KeyValidator {
                     } else {
                         currentSessionToken = nil
                         currentTier = "basic"
+                        lastUdidStatus = ""
                         maintenanceOn = false
                         maintenanceMessage = ""
                         NyxelActivityLog.record("KV: login rechazado — code=\(resp.error_code ?? "nil")")

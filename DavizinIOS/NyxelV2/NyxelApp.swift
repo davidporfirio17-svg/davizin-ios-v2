@@ -316,7 +316,16 @@ struct NyxelApp: View {
                     bridge.login(key: license) { success, error in
                         isValidating = false
                         if success {
-                            step = .udid
+                            // Si el Worker ya tiene este dispositivo registrado
+                            // (udid_status == "approved"), saltamos el paso UDID
+                            // y entramos directo. Solo pedimos UDID cuando el
+                            // dispositivo aún no está aprobado.
+                            if KeyValidator.lastUdidStatus == "approved" {
+                                NyxelActivityLog.record("V2: dispositivo ya aprobado, salto paso UDID")
+                                step = .home
+                            } else {
+                                step = .udid
+                            }
                         } else {
                             loginError = error
                         }
