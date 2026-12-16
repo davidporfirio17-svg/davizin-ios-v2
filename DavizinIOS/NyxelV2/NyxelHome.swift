@@ -107,7 +107,7 @@ struct NyxelHome: View {
         .onAppear {
             if !envConfirmed { showEnvPrompt = true }
             syncBridgeGame(from: gameEnvRaw)
-            if NyxelLicense.shared.shouldShowExpiryWarning() {
+            if NyxelLicense.shared.shouldShowExpiryWarning(remainingSeconds: NyxelV2Bridge.shared.remainingSeconds) {
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
                     showExpiryToast = true
                 }
@@ -684,7 +684,15 @@ private struct NyxelHomeTopBar: View {
     }
 
     private var statusPill: some View {
-        let s = NyxelLicense.shared.status
+        // Estado REAL de la key (según servidor), consistente con el contador
+        // verde. Antes usaba una licencia SIMULADA local de 7 días contados
+        // desde la primera instalación en el dispositivo, por eso marcaba
+        // "EXPIRADA" aunque la key del servidor todavía tuviera días.
+        let rem = bridge.remainingSeconds
+        let s: NyxelStatus
+        if rem <= 0 { s = .licenseExpired }
+        else if rem < 24 * 3600 { s = .licenseWarn(hoursLeft: max(1, rem / 3600)) }
+        else { s = .ready }
         let isActive = s.isActive
         return HStack(spacing: 3) {
             Circle().fill(s.color).frame(width: 5, height: 5)

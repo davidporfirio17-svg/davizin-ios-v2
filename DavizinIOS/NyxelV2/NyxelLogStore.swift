@@ -139,8 +139,10 @@ final class NyxelLicense: ObservableObject {
     }
 
     /// Returns true solo una vez por sesion para mostrar el aviso 24h antes.
-    func shouldShowExpiryWarning() -> Bool {
-        guard case .licenseWarn = status else { return false }
+    func shouldShowExpiryWarning(remainingSeconds: Int) -> Bool {
+        // Aviso real: sólo si a la key le queda menos de 24h según el servidor
+        // (antes se basaba en la licencia simulada local de 7 días).
+        guard remainingSeconds > 0, remainingSeconds < 24 * 3600 else { return false }
         let today = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .none)
         let last = UserDefaults.standard.string(forKey: warnShownKey) ?? ""
         if last == today { return false }
