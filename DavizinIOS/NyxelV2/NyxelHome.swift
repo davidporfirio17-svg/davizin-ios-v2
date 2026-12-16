@@ -1149,6 +1149,7 @@ private enum NyxelHomeGlass {
 
 private struct NyxelCuentaView: View {
     @ObservedObject private var store = NyxelLogStore.shared
+    @ObservedObject private var bridge = NyxelV2Bridge.shared
     @State private var copied: Bool = false
 
     private var buildNumber: String {
@@ -1156,6 +1157,30 @@ private struct NyxelCuentaView: View {
     }
     private var shortVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0"
+    }
+
+    // Formateadores con datos REALES del servidor / dispositivo.
+    private func fmtDate(_ ms: Int64?) -> String {
+        guard let ms = ms, ms > 0 else { return "—" }
+        let d = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_MX")
+        f.dateFormat = "dd MMM yyyy · h:mm a"
+        return f.string(from: d)
+    }
+    private func fmtDuration(_ secs: Int?) -> String {
+        guard let s = secs, s > 0 else { return "—" }
+        let days = s / 86400, hours = (s % 86400) / 3600, mins = (s % 3600) / 60
+        if days > 0 { return hours > 0 ? "\(days)d \(hours)h" : (days == 1 ? "1 día" : "\(days) días") }
+        if hours > 0 { return mins > 0 ? "\(hours)h \(mins)m" : "\(hours) h" }
+        return "\(mins) min"
+    }
+    private func fmtRemaining(_ secs: Int) -> String {
+        guard secs > 0 else { return "Expirada" }
+        let days = secs / 86400, hours = (secs % 86400) / 3600, mins = (secs % 3600) / 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(mins)m" }
+        return "\(mins)m"
     }
 
     var body: some View {
@@ -1215,13 +1240,13 @@ private struct NyxelCuentaView: View {
             }
 
             VStack(spacing: 10) {
-                row("KEY",       value: "••••••••1D30", mono: true)
-                row("PLAN",      value: "semana")
+                row("KEY",       value: KeyValidator.keyMasked ?? "—", mono: true)
+                row("PLAN",      value: (KeyValidator.sessionPlan?.isEmpty == false ? KeyValidator.sessionPlan! : "—").capitalized)
                 row("TIER",      value: KeyValidator.currentTier.uppercased())
-                row("DURACIÓN",  value: "7 días")
-                row("ACTIVADA",  value: "02 Dec 2026 at 4:19 PM")
-                row("EXPIRA",    value: "09 Dec 2026 at 4:00 PM")
-                row("RESTANTE",  value: "6d 23h")
+                row("DURACIÓN",  value: fmtDuration(KeyValidator.durationSeconds))
+                row("ACTIVADA",  value: fmtDate(KeyValidator.activatedAtMs))
+                row("EXPIRA",    value: fmtDate(KeyValidator.expiresAtMs))
+                row("RESTANTE",  value: fmtRemaining(bridge.remainingSeconds))
             }
             .padding(.top, 6)
 
@@ -1242,8 +1267,8 @@ private struct NyxelCuentaView: View {
                     .foregroundStyle(Color.white.opacity(0.85))
                 Spacer()
             }
-            row("MODEL", value: "iPhone18,3")
-            row("iOS",   value: "27.2.1")
+            row("MODEL", value: NyxelDeviceInfo.deviceModel)
+            row("iOS",   value: NyxelDeviceInfo.osVersion)
             HStack {
                 Text("COMPATIBILITY")
                     .font(.system(size: 11, weight: .heavy, design: .rounded))

@@ -123,6 +123,16 @@ class KeyValidator {
     private(set) static var lastUdidStatus: String = ""
     static var cachedFiles: [KeyFileInfo] = []
 
+    /// Datos REALES de la sesión actual, para la pantalla "Cuenta". Se llenan
+    /// en cada validación correcta y se borran al cerrar sesión / rechazo.
+    /// Los timestamps vienen en MILISEGUNDOS (como los manda el Worker).
+    private(set) static var keyMasked: String?
+    private(set) static var sessionPlan: String?
+    private(set) static var isTrial: Bool = false
+    private(set) static var activatedAtMs: Int64?
+    private(set) static var expiresAtMs: Int64?
+    private(set) static var durationSeconds: Int?
+
     static func clearSession() {
         currentSessionToken = nil
         currentTier = "basic"
@@ -132,6 +142,12 @@ class KeyValidator {
         lastValidationWasVersionUnavailable = false
         lastUdidStatus = ""
         cachedFiles = []
+        keyMasked = nil
+        sessionPlan = nil
+        isTrial = false
+        activatedAtMs = nil
+        expiresAtMs = nil
+        durationSeconds = nil
     }
 
     static func tierLevel(_ tier: String) -> Int {
@@ -374,6 +390,13 @@ class KeyValidator {
                         currentSessionToken = resp.data?.session_token
                         currentTier = resp.data?.tier ?? "basic"
                         lastUdidStatus = resp.data?.udid_status ?? ""
+                        // Datos reales de la sesión para la pantalla "Cuenta".
+                        keyMasked = resp.data?.key_masked
+                        sessionPlan = resp.data?.plan
+                        isTrial = resp.data?.trial ?? false
+                        activatedAtMs = resp.data?.activated_at
+                        expiresAtMs = resp.data?.expires_at
+                        durationSeconds = resp.data?.duration_seconds
                         maintenanceOn = resp.data?.maintenance ?? false
                         maintenanceMessage = resp.data?.maintenance_message ?? resp.message ?? ""
                         NyxelRemoteConfigStore.recordAccepted()
@@ -382,6 +405,12 @@ class KeyValidator {
                         currentSessionToken = nil
                         currentTier = "basic"
                         lastUdidStatus = ""
+                        keyMasked = nil
+                        sessionPlan = nil
+                        isTrial = false
+                        activatedAtMs = nil
+                        expiresAtMs = nil
+                        durationSeconds = nil
                         maintenanceOn = false
                         maintenanceMessage = ""
                         NyxelActivityLog.record("KV: login rechazado — code=\(resp.error_code ?? "nil")")
