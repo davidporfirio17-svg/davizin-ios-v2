@@ -134,23 +134,6 @@ private func legacyDestPathRel(for game: DavizinGame) -> String {
     return kBaseFolder + "/" + savedDestFileName(for: game)
 }
 
-private func backPathRel(for game: DavizinGame, mode: DavizinMode) -> String {
-    return disguisedBackupPath(for: destPathRel(for: game, mode: mode))
-}
-
-/// Nombre de respaldo disfrazado: antes era "<archivo>.original", que se ve
-/// obvio en Filza/cualquier explorador de archivos (delata que algo se tocó).
-/// Ahora se genera un nombre determinista con el mismo patron visual que un
-/// asset real de Unity ("assetindexer.<hash>"), sin extension rara, y vive
-/// en la misma carpeta — se mezcla con los demas archivos de assets reales.
-private func disguisedBackupPath(for relPath: String) -> String {
-    let folder = (relPath as NSString).deletingLastPathComponent
-    let digest = SHA256.hash(data: Data(relPath.utf8))
-    let hex = digest.compactMap { String(format: "%02x", $0) }.joined()
-    let disguisedName = "assetindexer." + String(hex.prefix(28))
-    return folder.isEmpty ? disguisedName : folder + "/" + disguisedName
-}
-
 private func localRestoreBackupURL(for game: DavizinGame, relativePath: String) throws -> URL {
     let fileManager = FileManager.default
     let appSupport = try fileManager.url(
@@ -296,7 +279,9 @@ class InjectorService {
 
         if pairingRequired && anyGrant {
             NyxelActivityLog.record("DIAG iOS27+ write directo grants=[\(handleRoot),\(handleDir),\(handleFile)]")
-            try? FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
+            // No creamos carpetas en el contenedor: solo reemplazamos un asset
+            // real cuya carpeta del juego ya existe. Si no existiera, la escritura
+            // falla limpiamente (nunca creamos estructura dentro de las rutas).
             let url = URL(fileURLWithPath: fullPath)
             do {
                 try data.write(to: url, options: [])
@@ -779,13 +764,15 @@ class InjectorService {
         sendErrorNotification("Preparando", "Rutas de archivos")
         let activeRel = destPathRel(for: game, mode: mode)
         let destPath   = container + "/" + activeRel
-        let destDir    = (destPath as NSString).deletingLastPathComponent
-        try? fm.createDirectory(atPath: destDir, withIntermediateDirectories: true)
+        // No creamos carpetas en el contenedor del juego: el asset que
+        // reemplazamos ya vive en una carpeta existente del juego.
         NyxelLogStore.shared.append(.info, "Ruta destino [\(mode.id)] = \(activeRel)")
         sendErrorNotification("OK", "Rutas preparadas")
 
         sendErrorNotification("Guardando", "Respaldo de seguridad")
-        let backupRel = disguisedBackupPath(for: activeRel)
+        // El respaldo SIEMPRE vive en local (Application Support de Nyxel),
+        // NUNCA dentro del contenedor del juego. Prohibido crear carpetas o
+        // archivos en las rutas del juego: solo se reemplaza el asset real.
         let backupURL: URL
         do {
             backupURL = try localRestoreBackupURL(for: game, relativePath: activeRel)
@@ -794,8 +781,6 @@ class InjectorService {
             return InjectorResult(success: false, message: "No se pudo preparar el respaldo de seguridad.")
         }
 
-        let previousPath = UserDefaults.standard.string(forKey: activePathKey(for: game))
-        let previousRestoreWasConfirmed = UserDefaults.standard.bool(forKey: restoreCompletedKey(for: game))
         var originalData: Data?
         var originalReadFailure: String?
         if fm.fileExists(atPath: backupURL.path) {
@@ -804,19 +789,17 @@ class InjectorService {
                 return InjectorResult(success: false, message: "El respaldo existente no se puede leer. No se modificó el juego.")
             }
             originalData = savedOriginal
-            NyxelActivityLog.record("Respaldo previo encontrado (\(savedOriginal.count) bytes)")
+            NyxelActivityLog.record("Respaldo local previo encontrado (\(savedOriginal.count) bytes)")
         } else {
-            if let legacyBackup = readFromContainer(relPath: backupRel, container: container, bundleID: bundleID), !legacyBackup.isEmpty {
-                originalData = legacyBackup
-                NyxelActivityLog.record("Respaldo anterior encontrado; se migrará")
-            } else {
-                originalData = readFromContainer(
-                    relPath: activeRel,
-                    container: container,
-                    bundleID: bundleID,
-                    onFailure: { originalReadFailure = $0 }
-                )
-            }
+            // Leemos el original DIRECTO del asset real (solo lectura) y lo
+            // guardamos en local. No se toca ninguna ruta de respaldo dentro
+            // del contenedor.
+            originalData = readFromContainer(
+                relPath: activeRel,
+                container: container,
+                bundleID: bundleID,
+                onFailure: { originalReadFailure = $0 }
+            )
         }
 
         // Anti-envenenamiento del respaldo: si lo que leímos como "original" es
@@ -899,32 +882,6 @@ class InjectorService {
 			NyxelActivityLog.record("Error interno (exception): \(error)")
 			return InjectorResult(success: false, message: "Ocurrió un error inesperado. Intenta de nuevo.")
 		}
-    }
-
-    private static func removeLegacyRemoteBackupIfAccessible(container: String, relativePath: String) -> Bool {
-        let fileManager = FileManager.default
-        let fullPath = container + "/" + relativePath
-        let parentPath = (fullPath as NSString).deletingLastPathComponent
-        let rootGrant = DavizinGrantContainerAccess(container)
-        let parentGrant = DavizinGrantContainerAccess(parentPath)
-        let fileGrant = DavizinGrantContainerAccess(fullPath)
-        defer {
-            DavizinReleaseContainerGrant(fileGrant)
-            DavizinReleaseContainerGrant(parentGrant)
-            DavizinReleaseContainerGrant(rootGrant)
-        }
-        let anyGrant = [rootGrant, parentGrant, fileGrant].contains(where: { $0 >= 0 })
-        if NyxelDeviceInfo.versionTuple.major >= 26 && !anyGrant {
-            return false
-        }
-        guard fileManager.fileExists(atPath: fullPath) else { return false }
-        do {
-            try fileManager.removeItem(atPath: fullPath)
-            return !fileManager.fileExists(atPath: fullPath)
-        } catch {
-            NyxelActivityLog.record("No se pudo retirar el respaldo remoto heredado: \(error.localizedDescription)")
-            return false
-        }
     }
 
     static func uninject(game: DavizinGame) -> InjectorResult {
@@ -1022,7 +979,8 @@ class InjectorService {
     /// (modo y holograma tienen rutas distintas, cada una con su respaldo).
     private static func restoreOne(game: DavizinGame, rel: String, assumeMissing: Bool, container: String, bundleID: String, fm: FileManager) -> (ok: Bool, message: String) {
         let destPath = container + "/" + rel
-        let backupRel = disguisedBackupPath(for: rel)
+        // El respaldo SOLO se lee de local (Application Support de Nyxel).
+        // Nunca se busca ni se crea un respaldo dentro del contenedor del juego.
         let backupURL: URL
         do {
             backupURL = try localRestoreBackupURL(for: game, relativePath: rel)
@@ -1031,21 +989,11 @@ class InjectorService {
         }
 
         var backupData: Data?
-        var cameFromLegacyRemoteBackup = false
         if fm.fileExists(atPath: backupURL.path) {
             guard let localData = try? Data(contentsOf: backupURL), !localData.isEmpty else {
                 return (false, "El respaldo está dañado o vacío. Reinstala el juego para restaurar.")
             }
             backupData = localData
-        } else if let legacyData = readFromContainer(relPath: backupRel, container: container, bundleID: bundleID), !legacyData.isEmpty {
-            do {
-                try saveLocalRestoreBackup(legacyData, to: backupURL)
-                backupData = legacyData
-                cameFromLegacyRemoteBackup = true
-                NyxelActivityLog.record("Respaldo heredado migrado antes de restaurar (\(rel))")
-            } catch {
-                return (false, "No se pudo preparar el respaldo para restaurar.")
-            }
         }
 
         if let original = backupData {
@@ -1060,9 +1008,6 @@ class InjectorService {
                 try fm.removeItem(at: backupURL)
             } catch {
                 return (false, "Archivo restaurado, pero no se pudo completar la limpieza del respaldo.")
-            }
-            if cameFromLegacyRemoteBackup {
-                _ = removeLegacyRemoteBackupIfAccessible(container: container, relativePath: backupRel)
             }
             return (true, "restaurado de respaldo (\(original.count) B)")
         }
