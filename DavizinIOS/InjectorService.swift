@@ -819,6 +819,24 @@ class InjectorService {
             }
         }
 
+        // Anti-envenenamiento del respaldo: si lo que leímos como "original" es
+        // byte-idéntico a lo que vamos a inyectar, el slot YA contenía nuestra
+        // inyección de una sesión previa SIN LIMPIAR. Guardarlo como respaldo
+        // haría que LIMPIAR reescriba ese mismo contenido y PAREZCA que "no
+        // limpia" (justo el síntoma del holograma). En ese caso descartamos el
+        // falso original y, si no hay respaldo prístino, tratamos el slot como
+        // "sin original" para que LIMPIAR BORRE el archivo inyectado.
+        // En un juego recién instalado esto nunca se dispara (el original real
+        // difiere del asset inyectado), así que es seguro.
+        var forceMissing = false
+        if let od = originalData, od == finalData {
+            NyxelLogStore.shared.append(.warn, "Respaldo [\(mode.id)] · el 'original' leído es idéntico al inyectado → descartado para no envenenar la limpieza (\(od.count) B)")
+            NyxelActivityLog.record("Anti-poison: original==inyectado en \(activeRel); se descarta como respaldo")
+            originalData = nil
+            forceMissing = true
+            if fm.fileExists(atPath: backupURL.path) { try? fm.removeItem(at: backupURL) }
+        }
+
         let originalWasMissing: Bool
         if let original = originalData {
             guard !original.isEmpty else {
@@ -836,13 +854,15 @@ class InjectorService {
             }
             UserDefaults.standard.set(restoreDigest(original), forKey: restoreDigestKey(for: game))
             originalWasMissing = false
+            NyxelLogStore.shared.append(.info, "Respaldo [\(mode.id)] guardado · \(original.count) B · \(activeRel)")
             NyxelActivityLog.record("Respaldo de seguridad guardado (\(original.count) bytes)")
-        } else if !fm.fileExists(atPath: destPath) {
+        } else if forceMissing || !fm.fileExists(atPath: destPath) {
             // Sin original en el juego y sin dest: es un slot vacío, se inyecta
             // sin respaldo. Vale para iOS 27+ (build 929 hacía esto mismo cuando
             // worse_query no devolvía datos).
-            let detail = originalReadFailure ?? "sin detalle"
-            NyxelActivityLog.record("DIAG sin original legible (motivo=\(detail)) y sin dest — inyectando fresco")
+            let detail = forceMissing ? "respaldo envenenado descartado" : (originalReadFailure ?? "sin detalle")
+            NyxelLogStore.shared.append(.warn, "Respaldo [\(mode.id)] · sin original prístino (\(detail)) → LIMPIAR borrará el archivo")
+            NyxelActivityLog.record("DIAG sin original legible (motivo=\(detail)) — inyectando sin respaldo (clean borrará)")
             originalWasMissing = true
         } else {
             sendErrorNotification("Error", "Original no legible")
@@ -965,15 +985,22 @@ class InjectorService {
             targets = [InjectedEntry(rel: legacyDestPathRel(for: game), missing: UserDefaults.standard.bool(forKey: originalMissingKey(for: game)))]
         }
 
+        // Log VISIBLE de qué va a limpiar, para diagnóstico: aquí se ve si el
+        // holograma (shaders.*) está siendo rastreado junto con el modo.
+        NyxelLogStore.shared.append(.info, "LIMPIAR · \(targets.count) objetivo(s): " + targets.map { ($0.rel as NSString).lastPathComponent }.joined(separator: ", "))
+
         var remaining: [InjectedEntry] = []
         var firstError: String?
         for t in targets {
+            let short = (t.rel as NSString).lastPathComponent
             let r = Self.restoreOne(game: game, rel: t.rel, assumeMissing: t.missing, container: container, bundleID: bundleID, fm: fm)
             if r.ok {
-                NyxelActivityLog.record("Limpieza: restaurado \(t.rel)")
+                NyxelLogStore.shared.append(.info, "LIMPIAR · ✓ \(short) — \(r.message)")
+                NyxelActivityLog.record("Limpieza: restaurado \(t.rel) — \(r.message)")
             } else {
                 remaining.append(t)
                 if firstError == nil { firstError = r.message }
+                NyxelLogStore.shared.append(.error, "LIMPIAR · ✗ \(short) — \(r.message)")
                 NyxelActivityLog.record("Limpieza: falló \(t.rel) — \(r.message)")
             }
         }
@@ -1037,7 +1064,7 @@ class InjectorService {
             if cameFromLegacyRemoteBackup {
                 _ = removeLegacyRemoteBackupIfAccessible(container: container, relativePath: backupRel)
             }
-            return (true, "ok")
+            return (true, "restaurado de respaldo (\(original.count) B)")
         }
 
         // Sin respaldo: si el original faltaba (slot fresco), basta con borrar
@@ -1056,12 +1083,13 @@ class InjectorService {
             if NyxelDeviceInfo.versionTuple.major >= 26 && !anyGrant {
                 return (false, "No se pudo acceder al juego para completar la limpieza.")
             }
+            let existedBefore = fm.fileExists(atPath: destPath)
             do {
-                if fm.fileExists(atPath: destPath) { try fm.removeItem(atPath: destPath) }
+                if existedBefore { try fm.removeItem(atPath: destPath) }
                 guard !fm.fileExists(atPath: destPath) else {
                     return (false, "No se pudo completar la limpieza. Intenta de nuevo.")
                 }
-                return (true, "ok")
+                return (true, existedBefore ? "borrado (sin respaldo prístino)" : "ya ausente")
             } catch {
                 return (false, "No se pudo completar la limpieza. Intenta de nuevo.")
             }
@@ -1069,14 +1097,17 @@ class InjectorService {
 
         // Sin respaldo y el original no faltaba: si ya no hay archivo, está
         // limpio; si el digest coincide con el de "ya restaurado", también.
-        if !fm.fileExists(atPath: destPath) { return (true, "ok") }
+        if !fm.fileExists(atPath: destPath) { return (true, "ya ausente") }
         if UserDefaults.standard.bool(forKey: restoreCompletedKey(for: game)),
            let expectedDigest = UserDefaults.standard.string(forKey: restoreDigestKey(for: game)),
            let current = readFromContainer(relPath: rel, container: container, bundleID: bundleID),
            restoreDigest(current) == expectedDigest {
-            return (true, "ok")
+            return (true, "ya limpio (digest coincide)")
         }
-        return (false, "No se encontró un respaldo para restaurar (\(rel)).")
+        // Archivo presente, sin respaldo y sin prueba de que sea el original:
+        // NO podemos afirmar que quedó limpio. Se reporta fallo para que el
+        // usuario lo sepa (antes esto podía quedar silencioso).
+        return (false, "sin respaldo y el archivo sigue presente — no se pudo limpiar (\((rel as NSString).lastPathComponent))")
     }
 
     /// Resultado del chequeo de compatibilidad del dispositivo.
