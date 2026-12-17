@@ -85,7 +85,7 @@ struct NyxelHome: View {
                ((notice.body ?? "").isEmpty == false || (notice.title ?? "").isEmpty == false) {
                 NyxelNoticeOverlay(
                     title: (notice.title ?? "").isEmpty ? "Aviso" : (notice.title ?? "Aviso"),
-                    body: notice.body ?? "",
+                    message: notice.body ?? "",
                     onClose: { withAnimation(.easeInOut(duration: 0.2)) { bridge.dismissNotice() } }
                 )
                 .transition(.opacity)
